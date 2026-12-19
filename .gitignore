@@ -1,0 +1,5 @@
+/icmmon
+/icmmon.exe
+/dist/
+*.test
+*.out

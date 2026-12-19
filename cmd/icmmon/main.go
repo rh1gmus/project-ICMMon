@@ -1,0 +1,101 @@
+// Command icmmon is a terminal monitor for ICM workspaces: a folder tree on the
+// left and a live, rendered view of the selected file on the right.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/glamour/styles"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/rh1gmus/project-ICMMon/internal/tree"
+	"github.com/rh1gmus/project-ICMMon/internal/ui"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	fs := flag.NewFlagSet("icmmon", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage: icmmon [flags] [folder]\n\nWatch an ICM workspace (default: the current folder).\n\nFlags:\n")
+		fs.PrintDefaults()
+	}
+	sortFlag := fs.String("sort", "name", "sort order: name, recent, size or type")
+	flat := fs.Bool("flat", false, "start with the flat list of newest files instead of the tree")
+	follow := fs.Bool("follow", false, "always show the most recently written file")
+	raw := fs.Bool("raw", false, "show Markdown source instead of rendering it")
+	hidden := fs.Bool("hidden", false, "show dot files and folders")
+	ignore := fs.String("ignore", strings.Join(tree.DefaultIgnore, ","), "comma-separated names to skip")
+	style := fs.String("style", "auto", "Markdown style: auto, dark, light, notty, dracula, tokyo-night, pink, ascii")
+	poll := fs.Duration("poll", 0, "poll for changes at this interval instead of using file events (try 2s on network drives or WSL /mnt paths)")
+	hot := fs.Duration("hot", time.Minute, "how long a written file stays marked [!]")
+	version := fs.Bool("version", false, "print the version and exit")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if *version {
+		fmt.Println("icmmon", ui.Version)
+		return 0
+	}
+	root := "."
+	if fs.NArg() > 1 {
+		fmt.Fprintln(os.Stderr, "icmmon: give at most one folder")
+		return 2
+	}
+	if fs.NArg() == 1 {
+		root = fs.Arg(0)
+	}
+	sm, ok := tree.ParseSortMode(*sortFlag)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "icmmon: unknown sort %q (use name, recent, size or type)\n", *sortFlag)
+		return 2
+	}
+	st := *style
+	if _, ok := styles.DefaultStyles[st]; !ok && st != "auto" {
+		fmt.Fprintf(os.Stderr, "icmmon: unknown style %q\n", st)
+		return 2
+	}
+	if st == "auto" {
+		// Decide before the interface starts: asking the terminal later would
+		// race with keyboard input.
+		if lipgloss.HasDarkBackground() {
+			st = "dark"
+		} else {
+			st = "light"
+		}
+	}
+	var ign []string
+	for _, s := range strings.Split(*ignore, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			ign = append(ign, s)
+		}
+	}
+	if ign == nil {
+		ign = []string{}
+	}
+
+	m, err := ui.New(ui.Options{
+		Root: root, Sort: sm, Flat: *flat, Follow: *follow, Raw: *raw,
+		ShowHidden: *hidden, Ignore: ign, Style: st, Poll: *poll, Hot: *hot,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "icmmon:", err)
+		return 1
+	}
+	defer m.Close()
+	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "icmmon:", err)
+		return 1
+	}
+	return 0
+}
