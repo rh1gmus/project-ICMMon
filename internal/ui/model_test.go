@@ -37,6 +37,15 @@ func setup(t *testing.T) (string, *Model, *time.Time) {
 	put(t, r, "01_plan/output/tasks.md", "# Tasks\n\n- [x] first\n", t0.Add(-10*time.Minute))
 	put(t, r, "02_build/output.log", "line 1\n", t0.Add(-30*time.Second))
 	put(t, r, "02_build/notes.md", "# Notes\n", t0.Add(-40*time.Minute))
+	// Folder times change when entries are added; pin them so only the file
+	// times above decide the order.
+	old := t0.Add(-2 * time.Hour)
+	_ = filepath.Walk(r, func(p string, info os.FileInfo, err error) error {
+		if err == nil && info.IsDir() {
+			_ = os.Chtimes(p, old, old)
+		}
+		return nil
+	})
 	now := t0
 	m, err := New(Options{Root: r, NoWatch: true, Style: "dark", Now: func() time.Time { return now }})
 	if err != nil {
