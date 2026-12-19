@@ -1,6 +1,13 @@
 package ui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 // Theme holds every colour and style the interface uses, so the look can be
 // changed in one place. The default follows docs/mockup.jpg: a dark theme with
@@ -48,7 +55,13 @@ type styles struct {
 	sel                                   lipgloss.Style
 	keyName, keyDesc                      lipgloss.Style
 	popup, popupTitle                     lipgloss.Style
+	// heat[1..heatLevels] colour recently written names, from nearly plain
+	// text (1) to the full Hot colour (heatLevels). heat[0] is unused.
+	heat []lipgloss.Style
 }
+
+// heatLevels is how many steps a recent write fades through.
+const heatLevels = 5
 
 func newStyles(t Theme) styles {
 	base := lipgloss.NewStyle()
@@ -76,5 +89,46 @@ func newStyles(t Theme) styles {
 		keyDesc:    base.Foreground(t.Muted),
 		popup:      base.Border(lipgloss.RoundedBorder()).BorderForeground(t.Text).Background(t.PopupBg).Padding(0, 2),
 		popupTitle: base.Foreground(t.Text).Bold(true),
+		heat:       heatStyles(t),
 	}
+}
+
+// heatStyles blends from the Hot colour toward Text. A theme colour that
+// isn't #RRGGBB can't be blended, so every step then uses Hot.
+func heatStyles(t Theme) []lipgloss.Style {
+	out := make([]lipgloss.Style, heatLevels+1)
+	hot, ok1 := parseHex(string(t.Hot))
+	txt, ok2 := parseHex(string(t.Text))
+	for l := 1; l <= heatLevels; l++ {
+		st := lipgloss.NewStyle().Foreground(t.Hot)
+		if ok1 && ok2 && l < heatLevels {
+			f := float64(l) / heatLevels
+			var c [3]int
+			for i := range c {
+				c[i] = int(math.Round(float64(txt[i]) + float64(hot[i]-txt[i])*f))
+			}
+			st = lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2])))
+		}
+		if l >= heatLevels-1 {
+			st = st.Bold(true)
+		}
+		out[l] = st
+	}
+	return out
+}
+
+func parseHex(s string) ([3]int, bool) {
+	s = strings.TrimPrefix(s, "#")
+	if len(s) != 6 {
+		return [3]int{}, false
+	}
+	var c [3]int
+	for i := range c {
+		v, err := strconv.ParseUint(s[2*i:2*i+2], 16, 8)
+		if err != nil {
+			return [3]int{}, false
+		}
+		c[i] = int(v)
+	}
+	return c, true
 }

@@ -45,7 +45,7 @@ jobs:
         run: |
           ext=""
           if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
-          go build -trimpath -ldflags "-s -w" -o "dist/icmmon$ext" ./cmd/icmmon
+          go build -buildvcs=false -trimpath -ldflags "-s -w" -o "dist/icmmon$ext" ./cmd/icmmon
       - uses: actions/upload-artifact@v4
         with:
           name: icmmon-${{ runner.os }}-${{ runner.arch }}

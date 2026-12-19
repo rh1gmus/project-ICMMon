@@ -57,6 +57,12 @@ func setup(t *testing.T) (string, *Model, *time.Time) {
 
 func key(m *Model, keys ...string) {
 	for _, k := range keys {
+		m.Update(keyMsg(k))
+	}
+}
+
+func keyMsg(k string) tea.KeyMsg {
+	{
 		var msg tea.KeyMsg
 		switch k {
 		case "up":
@@ -78,7 +84,7 @@ func key(m *Model, keys ...string) {
 		default:
 			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		}
-		m.Update(msg)
+		return msg
 	}
 }
 

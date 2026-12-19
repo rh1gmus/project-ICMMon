@@ -5,6 +5,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,13 +17,14 @@ import (
 
 	"github.com/rh1gmus/project-ICMMon/internal/icm"
 	"github.com/rh1gmus/project-ICMMon/internal/preview"
+	"github.com/rh1gmus/project-ICMMon/internal/session"
 	"github.com/rh1gmus/project-ICMMon/internal/tree"
 	"github.com/rh1gmus/project-ICMMon/internal/watch"
 )
 
 // Version is shown in the title bar. Release builds set it with
 // -ldflags "-X github.com/rh1gmus/project-ICMMon/internal/ui.Version=v1.2.3".
-var Version = "v0.1.0"
+var Version = "v0.2.0"
 
 // Options configure the interface.
 type Options struct {
@@ -35,9 +37,14 @@ type Options struct {
 	Ignore     []string      // names to skip; nil means tree.DefaultIgnore
 	Style      string        // glamour style: dark, light, notty, ...
 	Poll       time.Duration // force polling at this interval; 0 = file events
-	Hot        time.Duration // how long a written file stays marked [!]
+	Hot        time.Duration // how long a written file stays marked [!] and its highlight fades
 	MaxEntries int           // stop scanning after this many entries
 	Theme      *Theme
+	// NoSession skips the start-up snapshot, so there is no diff or edit list
+	// until c is pressed.
+	NoSession bool
+	// Limits bound the snapshot's memory; zero values mean the defaults.
+	Limits session.Limits
 	// NoWatch disables the watcher (tests drive changes by hand).
 	NoWatch bool
 	// Now overrides the clock (tests).
@@ -45,6 +52,15 @@ type Options struct {
 }
 
 type focus int
+
+// paneMode is what the right-hand pane shows.
+type paneMode int
+
+const (
+	paneFile   paneMode = iota // the selected file
+	paneDiff                   // what changed in it since the session started
+	paneStages                 // the ICM stage summary
+)
 
 const (
 	focusTree focus = iota
@@ -64,7 +80,8 @@ type Model struct {
 	hgt   int
 
 	sortMode tree.SortMode
-	flat     bool
+	flat     bool // flat newest-first list of every file
+	edits    bool // list of files written this session
 	follow   bool
 	raw      bool
 	hidden   bool
@@ -90,6 +107,12 @@ type Model struct {
 	renderKey string
 	viewErr   string
 
+	pane paneMode
+
+	sess        *session.Session
+	sessPending bool
+	sessGen     int
+
 	watcher *watch.Watcher
 	status  string
 }
@@ -101,8 +124,12 @@ type (
 		err     error
 		changed []string
 	}
-	watchMsg watch.Event
-	tickMsg  time.Time
+	watchMsg   watch.Event
+	tickMsg    time.Time
+	sessionMsg struct {
+		s   *session.Session
+		gen int
+	}
 )
 
 // New scans the root and builds the model. It does not start the watcher;
@@ -200,6 +227,9 @@ func (m *Model) skipName(name string) bool {
 // Init starts the watcher and the clock.
 func (m *Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tick()}
+	if !m.opt.NoSession {
+		cmds = append(cmds, m.sessionCmd())
+	}
 	if !m.opt.NoWatch {
 		m.watcher = watch.New(m.root, watch.Options{Skip: m.skipName, Poll: m.opt.Poll})
 		cmds = append(cmds, waitWatch(m.watcher))
@@ -228,6 +258,32 @@ func waitWatch(w *watch.Watcher) tea.Cmd {
 	}
 }
 
+// sessionCmd starts a new edit session: it snapshots every file in the
+// background, so the diff and the edit list count from this moment.
+func (m *Model) sessionCmd() tea.Cmd {
+	m.sessGen++
+	m.sessPending = true
+	gen, start, lim := m.sessGen, m.clock(), m.opt.Limits
+	files := m.sessionFiles()
+	return func() tea.Msg {
+		return sessionMsg{s: session.New(start, files, lim), gen: gen}
+	}
+}
+
+// sessionFiles copies what the session needs from the current tree.
+func (m *Model) sessionFiles() []session.File {
+	if m.res == nil {
+		return nil
+	}
+	rows := tree.Files(m.res.Root)
+	out := make([]session.File, len(rows))
+	for i, r := range rows {
+		n := r.Node
+		out[i] = session.File{Rel: n.Rel, Path: n.Path, ModTime: n.ModTime, Size: n.Size}
+	}
+	return out
+}
+
 // rescanCmd scans in the background. It copies what it needs from the model
 // first, so the scan never reads state that Update is changing.
 func (m *Model) rescanCmd(changed []string) tea.Cmd {
@@ -247,6 +303,9 @@ func (m *Model) applyScan(res *tree.Result, changed []string, first bool) {
 	m.res = res
 	m.info = icm.Detect(m.root)
 	m.info.StageDirs = res.Stages
+	if m.sess != nil && !first {
+		m.sess.Observe(m.sessionFiles(), m.now, nil)
+	}
 	if first {
 		// Open the top-level folders so the stages are visible at a glance.
 		for _, c := range res.Root.Children {
@@ -300,6 +359,8 @@ func (m *Model) rebuildRows() {
 	}
 	m.keep = tree.Filter(m.res.Root, m.filter.Value())
 	switch {
+	case m.edits:
+		m.rows = m.editRows()
 	case m.flat:
 		all := tree.Files(m.res.Root)
 		if m.keep != nil {
@@ -317,6 +378,31 @@ func (m *Model) rebuildRows() {
 	}
 	m.syncCursor()
 }
+
+// editRows lists the files written this session, newest first. A deleted
+// file gets a stand-in node so it can still be selected and diffed.
+func (m *Model) editRows() []tree.Row {
+	if m.sess == nil {
+		return nil
+	}
+	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
+	var rows []tree.Row
+	for _, t := range m.sess.Touched() {
+		n := tree.Find(m.res.Root, t.Rel)
+		if n == nil || n.IsDir {
+			name := path.Base(t.Rel)
+			n = &tree.Node{Name: name, Rel: t.Rel, Path: t.Path, ModTime: t.Last, Latest: t.Last, Kind: icm.ClassifyFile(name)}
+		}
+		if q != "" && !strings.Contains(strings.ToLower(n.Name), q) {
+			continue
+		}
+		rows = append(rows, tree.Row{Node: n})
+	}
+	return rows
+}
+
+// listView is true when the left pane is a flat list rather than the tree.
+func (m *Model) listView() bool { return m.flat || m.edits }
 
 func (m *Model) syncCursor() {
 	for i, r := range m.rows {
@@ -350,6 +436,10 @@ func (m *Model) selected() *tree.Node {
 
 func (m *Model) leftWidth() int {
 	w := m.width * 30 / 100
+	if m.edits {
+		// The edit list carries line counts, so give it more room.
+		w = m.width * 42 / 100
+	}
 	if w < 28 {
 		w = 28
 	}
@@ -427,6 +517,14 @@ func (m *Model) viewTarget() (*tree.Node, string) {
 // the watcher reported.
 func (m *Model) refreshView(changed []string) {
 	m.layoutViewport()
+	if m.pane == paneStages {
+		m.content = preview.Content{IsDir: true}
+		if m.res != nil {
+			m.content.ModTime, m.content.Size = m.res.Root.Latest, m.res.Root.Total
+		}
+		m.setView(stagesKey, stagesKey+m.now.String(), m.stageSummary())
+		return
+	}
 	n, rel := m.viewTarget()
 	if n == nil {
 		m.shown, m.renderKey = "", ""
@@ -441,7 +539,20 @@ func (m *Model) refreshView(changed []string) {
 		m.vp.GotoTop()
 		return
 	}
-	sameFile := rel == m.shown
+	if m.pane == paneDiff {
+		m.viewErr = ""
+		c := preview.Content{Path: n.Path, ModTime: n.ModTime, Size: n.Size}
+		if st, err := os.Stat(n.Path); err == nil {
+			c.ModTime, c.Size = st.ModTime(), st.Size()
+		}
+		key := fmt.Sprintf("diff|%s|%d|%d|%d|%d|%t", rel, c.ModTime.UnixNano(), c.Size, m.vp.Width, m.sessGen, m.sess != nil)
+		if rel == m.shown && key == m.renderKey {
+			return
+		}
+		m.content = c
+		m.setView(rel, key, m.diffView(rel, n.Path))
+		return
+	}
 	c, err := preview.Load(n.Path, preview.DefaultMaxBytes)
 	if err != nil {
 		m.viewErr = err.Error()
@@ -451,13 +562,24 @@ func (m *Model) refreshView(changed []string) {
 	}
 	m.viewErr = ""
 	key := fmt.Sprintf("%s|%d|%d|%d|%t|%s", rel, c.ModTime.UnixNano(), c.Size, m.vp.Width, m.raw, m.opt.Style)
-	if sameFile && key == m.renderKey {
+	if rel == m.shown && key == m.renderKey {
 		return
 	}
 	out, _ := preview.Render(c, preview.Options{Width: m.vp.Width - 2, Style: m.opt.Style, Raw: m.raw})
+	m.content = c
+	m.setView(rel, key, out)
+}
+
+// stagesKey stands in for a file name while the stage summary is shown.
+const stagesKey = "\x00stages"
+
+// setView puts new text in the view pane. On a new file it starts at the top;
+// on the same file it keeps the scroll position, or stays at the end of a
+// growing file like tail -f.
+func (m *Model) setView(rel, key, out string) {
+	sameFile := rel == m.shown
 	atBottom := m.vp.AtBottom() && m.vp.TotalLineCount() > m.vp.Height
 	yoff := m.vp.YOffset
-	m.content = c
 	m.shown = rel
 	m.renderKey = key
 	m.vp.SetContent(out)
@@ -465,7 +587,6 @@ func (m *Model) refreshView(changed []string) {
 	case !sameFile:
 		m.vp.GotoTop()
 	case atBottom:
-		// Like tail -f: stay at the end of a file that is growing.
 		m.vp.GotoBottom()
 	default:
 		m.vp.SetYOffset(yoff)
@@ -512,7 +633,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.opt.Now != nil {
 			m.now = m.opt.Now()
 		}
+		if m.pane == paneStages {
+			m.refreshView(nil) // keep the ages current
+		}
 		return m, tick()
+
+	case sessionMsg:
+		if msg.gen != m.sessGen {
+			return m, nil // an older snapshot finished after a newer one started
+		}
+		m.sess, m.sessPending = msg.s, false
+		// Catch anything written while the snapshot was being taken.
+		m.sess.Observe(m.sessionFiles(), m.clock(), nil)
+		m.rebuildRows()
+		m.renderKey = ""
+		m.refreshView(nil)
+		return m, nil
 
 	case watchMsg:
 		m.status = ""
@@ -650,8 +786,42 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "t":
 		m.flat = !m.flat
+		m.edits = false
 		m.rebuildRows()
 		m.refreshView(nil)
+		return m, nil
+	case "e":
+		m.edits = !m.edits
+		m.flat = false
+		if m.edits && m.sess != nil && m.sess.Count() == 0 {
+			m.status = "No files written yet this session"
+		}
+		m.rebuildRows()
+		m.refreshView(nil)
+		return m, nil
+	case "d":
+		if m.pane == paneDiff {
+			m.pane = paneFile
+		} else {
+			m.pane = paneDiff
+		}
+		m.renderKey = ""
+		m.refreshView(nil)
+		return m, nil
+	case "o":
+		if m.pane == paneStages {
+			m.pane = paneFile
+		} else {
+			m.pane = paneStages
+		}
+		m.renderKey = ""
+		m.refreshView(nil)
+		return m, nil
+	case "c":
+		m.status = "Starting a new session: diffs and the edit list count from now"
+		return m, m.sessionCmd()
+	case "[", "]":
+		m.stepEdit(key == "[")
 		return m, nil
 	case "/":
 		m.filtering = true
@@ -702,10 +872,10 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if n == nil {
 			break
 		}
-		if n.IsDir && m.expanded[n.Rel] && !m.flat && m.keep == nil {
+		if n.IsDir && m.expanded[n.Rel] && !m.listView() && m.keep == nil {
 			m.expanded[n.Rel] = false
 			m.rebuildRows()
-		} else if n.Parent != nil && n.Parent.Rel != "." && !m.flat {
+		} else if n.Parent != nil && n.Parent.Rel != "." && !m.listView() {
 			m.sel = n.Parent.Rel
 			m.syncCursor()
 			m.refreshView(nil)
@@ -752,6 +922,53 @@ func (m *Model) move(d int) {
 	m.refreshView(nil)
 }
 
+// stepEdit moves to the next older (or newer) file written this session.
+// Follow pauses, since it would jump straight back to the newest write.
+func (m *Model) stepEdit(older bool) {
+	if m.sess == nil {
+		m.status = "Taking a snapshot first"
+		return
+	}
+	list := m.sess.Touched()
+	if len(list) == 0 {
+		m.status = "No files written yet this session"
+		return
+	}
+	idx := -1
+	for i, t := range list {
+		if t.Rel == m.sel {
+			idx = i
+		}
+	}
+	switch {
+	case idx < 0:
+		idx = 0
+	case older && idx < len(list)-1:
+		idx++
+	case !older && idx > 0:
+		idx--
+	}
+	t := list[idx]
+	m.sel = t.Rel
+	for _, a := range tree.Ancestors(t.Rel) {
+		m.expanded[a] = true
+	}
+	m.rebuildRows()
+	if m.selected() == nil || m.selected().Rel != t.Rel {
+		// Deleted or filtered out of the tree: show it in the edit list.
+		m.edits, m.flat = true, false
+		m.sel = t.Rel // the tree rebuild moved it to a neighbour
+		m.rebuildRows()
+	}
+	m.refreshView(nil)
+	pos := fmt.Sprintf("Edit %d of %d (newest is 1)", idx+1, len(list))
+	if m.follow {
+		m.follow = false
+		pos += " · follow paused, f resumes"
+	}
+	m.status = pos
+}
+
 func (m *Model) setSort(sm tree.SortMode) {
 	m.sortMode = sm
 	tree.Sort(m.res.Root, sm)
@@ -780,6 +997,21 @@ func (m *Model) Shown() string { return m.shown }
 
 // ViewText returns the visible text of the view pane, without colours.
 func (m *Model) ViewText() string { return ansi.Strip(m.vp.View()) }
+
+// Edited returns the Rel of every file written this session, newest first.
+func (m *Model) Edited() []string {
+	if m.sess == nil {
+		return nil
+	}
+	var out []string
+	for _, t := range m.sess.Touched() {
+		out = append(out, t.Rel)
+	}
+	return out
+}
+
+// Following reports whether follow mode is on.
+func (m *Model) Following() bool { return m.follow }
 
 // WatchMode is "events", "poll" or "" before Init.
 func (m *Model) WatchMode() string {

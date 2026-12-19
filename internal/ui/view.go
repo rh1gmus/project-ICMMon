@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -56,6 +57,9 @@ func (m *Model) titleBar() string {
 		}
 		right = append(right, m.st.barICM.Render(icmTag))
 	}
+	if m.sess != nil && m.sess.Count() > 0 {
+		right = append(right, m.st.barICM.Render(fmt.Sprintf("%d edited", m.sess.Count())))
+	}
 	fixed := m.st.bar.Render(" ICMMon "+Version) + sep + m.st.barSep.Render("Path: ")
 	tail := sep + m.st.barSep.Render("Sort: "+m.sortMode.Label()+" ["+arrow+"]") + sep + live
 	withSize := append(append([]string{}, right...), m.st.barSep.Render(fmt.Sprintf("%dx%d", m.width, m.hgt)), m.st.barSep.Render("F1 Help"))
@@ -91,8 +95,9 @@ func (m *Model) keyBar() string {
 		return ansi.Truncate(" "+m.filter.View()+m.st.keyDesc.Render("   Enter keep · Esc clear"), m.width, "")
 	}
 	keys := [][2]string{
-		{"↑↓", "move"}, {"↔", "expand/collapse"}, {"Enter", "open"}, {"s", "sort"},
-		{"r", "raw/rendered"}, {"/", "filter"}, {"f", "follow newest"}, {"q", "quit"},
+		{"↑↓", "move"}, {"Enter", "open"}, {"f", "follow"}, {"d", "diff"}, {"e", "edits"},
+		{"[ ]", "step edits"}, {"o", "stages"}, {"s", "sort"}, {"r", "raw"}, {"/", "filter"},
+		{"?", "help"}, {"q", "quit"},
 	}
 	var parts []string
 	for _, k := range keys {
@@ -100,10 +105,16 @@ func (m *Model) keyBar() string {
 	}
 	line := " " + strings.Join(parts, "  ")
 	if m.status != "" {
+		// The status is news, so it wins: the key hints give up room for it.
 		s := "  " + m.st.accent.Render(m.status)
-		if lipgloss.Width(line)+lipgloss.Width(s) <= m.width {
-			line += s
+		room := m.width - lipgloss.Width(s)
+		if room < 10 {
+			return fit(ansi.Truncate(" "+m.st.accent.Render(m.status), m.width, "…"), m.width)
 		}
+		if lipgloss.Width(line) > room {
+			line = ansi.Truncate(line, room-1, "…")
+		}
+		line += s
 	}
 	return fit(ansi.Truncate(line, m.width, "…"), m.width)
 }
@@ -147,11 +158,20 @@ func (m *Model) treeTitle(w int) string {
 	if m.flat {
 		name = "RECENT FILES"
 	}
+	if m.edits {
+		name = "EDITED THIS SESSION"
+	}
 	tag := map[tree.SortMode]string{
 		tree.SortName: "[Name]", tree.SortRecent: "[Recent Write]", tree.SortSize: "[Size]", tree.SortType: "[Type]",
 	}[m.sortMode]
 	if m.flat {
 		tag = "[Newest first]"
+	}
+	if m.edits {
+		tag = "[Snapshot pending]"
+		if m.sess != nil {
+			tag = "[Since " + m.sess.Start.Format("15:04:05") + "]"
+		}
 	}
 	s := " " + m.st.paneTitle.Render(name) + " " + m.st.paneTag.Render(tag)
 	if q := m.filter.Value(); q != "" {
@@ -161,6 +181,9 @@ func (m *Model) treeTitle(w int) string {
 }
 
 func (m *Model) viewTitle(w int) string {
+	if m.pane == paneStages {
+		return " " + m.st.paneTitle.Render("VIEW: ICM stages") + " " + m.st.paneTag.Render("──[Summary]") + " "
+	}
 	if m.shown == "" {
 		return " " + m.st.paneTitle.Render("VIEW") + " "
 	}
@@ -169,7 +192,9 @@ func (m *Model) viewTitle(w int) string {
 		name += "/"
 	}
 	tags := []string{"[Updated " + m.agoLong() + "]"}
-	if !m.content.IsDir && !m.content.Binary {
+	if m.pane == paneDiff && !m.content.IsDir {
+		tags = append(tags, "[Diff]")
+	} else if !m.content.IsDir && !m.content.Binary {
 		if m.raw || !icm.IsMarkdown(m.shown) {
 			tags = append(tags, "[Raw]")
 		} else {
@@ -221,7 +246,28 @@ func (m *Model) viewLines(w, h int) []string {
 }
 
 func (m *Model) isHot(n *tree.Node) bool {
-	return !n.IsDir && m.now.Sub(n.ModTime) < m.opt.Hot && !n.ModTime.After(m.now.Add(m.opt.Hot))
+	return !n.IsDir && m.heatLevel(n.ModTime) > 0
+}
+
+// heatLevel says how recently t was: heatLevels just now, fading to 1 as it
+// nears the --hot window, and 0 after it. Times far in the future (clock
+// skew on a share) don't count.
+func (m *Model) heatLevel(t time.Time) int {
+	if t.IsZero() || t.After(m.now.Add(m.opt.Hot)) {
+		return 0
+	}
+	age := m.now.Sub(t)
+	if age < 0 {
+		age = 0
+	}
+	if age >= m.opt.Hot {
+		return 0
+	}
+	l := heatLevels - int(age*heatLevels/m.opt.Hot)
+	if l < 1 {
+		l = 1
+	}
+	return l
 }
 
 func (m *Model) checkStyle(c icm.CheckState) lipgloss.Style {
@@ -316,8 +362,9 @@ func (m *Model) rowLine(r tree.Row, isLast, selected bool, w int) string {
 
 	indent := strings.Repeat("  ", r.Depth)
 	hot := m.isHot(n)
+	heat := m.heatLevel(n.Latest)
 
-	if m.flat {
+	if m.listView() {
 		add(" ", m.st.text)
 		dir, file := path.Split(n.Rel)
 		if hot {
@@ -325,6 +372,27 @@ func (m *Model) rowLine(r tree.Row, isLast, selected bool, w int) string {
 		}
 		add(dir, m.st.muted)
 		add(file, m.nameStyle(n, hot))
+		if m.edits && m.sess != nil {
+			if t, ok := m.sess.Touch(n.Rel); ok {
+				switch {
+				case t.Deleted && t.Created:
+					add(" (created, deleted)", m.st.muted)
+				case t.Deleted:
+					add(" (deleted)", m.st.fail)
+				case t.Created:
+					add(" (new)", m.st.live)
+				}
+				if t.NoDiff {
+					add(" ~", m.st.muted)
+				} else if t.Added+t.Removed > 0 {
+					add(fmt.Sprintf(" +%d", t.Added), m.st.live)
+					add(fmt.Sprintf(" −%d", t.Removed), m.st.fail)
+				}
+				if t.Writes > 1 {
+					add(fmt.Sprintf(" ×%d", t.Writes), m.st.muted)
+				}
+			}
+		}
 	} else if n.IsDir {
 		arrow := "▶ "
 		if m.expanded[n.Rel] || m.keep != nil {
@@ -332,7 +400,11 @@ func (m *Model) rowLine(r tree.Row, isLast, selected bool, w int) string {
 		}
 		add(" "+indent, m.st.muted)
 		add(arrow, m.st.muted)
-		add(n.Name+"/", m.nameStyle(n, false))
+		if heat > 0 {
+			add(n.Name+"/", m.st.heat[heat])
+		} else {
+			add(n.Name+"/", m.nameStyle(n, false))
+		}
 		switch {
 		case n.HasContract:
 			add(" ◆", m.st.contract)
@@ -343,9 +415,12 @@ func (m *Model) rowLine(r tree.Row, isLast, selected bool, w int) string {
 			mark := map[icm.CheckState]string{icm.CheckPass: " ✓", icm.CheckFail: " ✗", icm.CheckUnknown: " ?"}[n.Check]
 			add(mark, m.checkStyle(n.Check))
 		}
-		if m.sortMode == tree.SortSize {
+		switch {
+		case m.sortMode == tree.SortSize:
 			add(" ["+preview.HumanSize(n.Total)+"]", m.st.muted)
-		} else {
+		case heat > 0:
+			add(" ["+preview.Ago(n.Latest, m.now)+"]", m.st.heat[heat])
+		default:
 			add(" ["+preview.Ago(n.Latest, m.now)+"]", m.st.muted)
 		}
 	} else {
@@ -374,7 +449,7 @@ func (m *Model) rowLine(r tree.Row, isLast, selected bool, w int) string {
 			right = preview.Ago(n.ModTime, m.now)
 		}
 		if hot {
-			rightStyle = m.st.hot
+			rightStyle = m.st.heat[heat]
 		}
 	}
 
@@ -409,6 +484,9 @@ func (m *Model) rowLine(r tree.Row, isLast, selected bool, w int) string {
 
 func (m *Model) nameStyle(n *tree.Node, hot bool) lipgloss.Style {
 	if hot {
+		if l := m.heatLevel(n.ModTime); l > 0 {
+			return m.st.heat[l]
+		}
 		return m.st.hot
 	}
 	switch n.Kind {
@@ -457,11 +535,17 @@ func (m *Model) helpBox() string {
 		k("r", "raw Markdown or rendered"),
 		k("/", "filter by name (Esc clears)"),
 		k("f", "follow the newest written file"),
+		k("d", "diff: changes since the session started"),
+		k("e", "list of files written this session"),
+		k("[ ]", "step to the older / newer edited file"),
+		k("c", "start a new session (new diff baseline)"),
+		k("o", "ICM stage summary and next stage"),
 		k(".", "show or hide dot files"),
 		k("R", "rescan now"),
 		k("q", "quit"),
 		"",
-		" " + m.st.hot.Render("[!]") + m.st.keyDesc.Render(fmt.Sprintf("  written in the last %s", m.opt.Hot)),
+		" " + m.st.hot.Render("[!]") + m.st.keyDesc.Render(fmt.Sprintf("  written in the last %s; colour fades", m.opt.Hot)),
+		" " + m.st.live.Render("+3") + " " + m.st.fail.Render("−1") + m.st.keyDesc.Render(" lines added / removed this session"),
 		" " + m.st.contract.Render("◆") + m.st.keyDesc.Render("    folder has a CONTEXT.md contract"),
 		" " + m.st.warn.Render("◇") + m.st.keyDesc.Render("    stage folder with no CONTEXT.md"),
 		" " + m.st.live.Render("✓") + " " + m.st.fail.Render("✗") + m.st.keyDesc.Render("  check.md says pass / fail"),
@@ -469,7 +553,7 @@ func (m *Model) helpBox() string {
 		"",
 		" " + m.st.muted.Render("Press any key to close"),
 	}
-	return m.smallBox(" Help ", lines, 54)
+	return m.smallBox(" Help ", lines, 56)
 }
 
 func (m *Model) smallBox(title string, lines []string, w int) string {

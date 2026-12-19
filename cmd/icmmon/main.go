@@ -35,7 +35,8 @@ func run(args []string) int {
 	ignore := fs.String("ignore", strings.Join(tree.DefaultIgnore, ","), "comma-separated names to skip")
 	style := fs.String("style", "auto", "Markdown style: auto, dark, light, notty, dracula, tokyo-night, pink, ascii")
 	poll := fs.Duration("poll", 0, "poll for changes at this interval instead of using file events (try 2s on network drives or WSL /mnt paths)")
-	hot := fs.Duration("hot", time.Minute, "how long a written file stays marked [!]")
+	hot := fs.Duration("hot", time.Minute, "how long a written file stays marked [!]; its highlight fades over this time")
+	noSession := fs.Bool("no-session", false, "skip the start-up snapshot (no diff or edit list until you press c); for very large folders")
 	version := fs.Bool("version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -86,7 +87,7 @@ func run(args []string) int {
 
 	m, err := ui.New(ui.Options{
 		Root: root, Sort: sm, Flat: *flat, Follow: *follow, Raw: *raw,
-		ShowHidden: *hidden, Ignore: ign, Style: st, Poll: *poll, Hot: *hot,
+		ShowHidden: *hidden, Ignore: ign, Style: st, Poll: *poll, Hot: *hot, NoSession: *noSession,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "icmmon:", err)
