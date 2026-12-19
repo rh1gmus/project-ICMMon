@@ -6,6 +6,8 @@
 
 A live terminal monitor for [ICM](#what-icm-is) workspaces: a folder tree on the left, the file the agent is writing on the right, rendered Markdown, diffs as they land, and a summary of where each stage stands.
 
+**Inspired by and built for [Interpretable Context Methodology (ICM)](https://github.com/RinDig/Interpretable-Context-Methodology) by Van Clief and McDermott, and its [icm-architect](https://github.com/RinDig/icm-architect) skill.**
+
 [![CI](https://github.com/rh1gmus/project-ICMMon/actions/workflows/ci.yml/badge.svg)](https://github.com/rh1gmus/project-ICMMon/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Go 1.24+](https://img.shields.io/badge/go-1.24%2B-00ADD8?logo=go&logoColor=white)
@@ -252,7 +254,7 @@ CI runs formatting, vet and the tests on Linux, macOS and Windows for every push
 
 ## Credits
 
-- ICM is the work of Van Clief and McDermott; the folder conventions ICMMon reads come from [RinDig/icm-architect](https://github.com/RinDig/icm-architect).
+- ICMMon was inspired by [Interpretable Context Methodology](https://github.com/RinDig/Interpretable-Context-Methodology), the work of Van Clief and McDermott ([arXiv:2603.16021](https://arxiv.org/abs/2603.16021)). The folder conventions ICMMon reads come from their [icm-architect](https://github.com/RinDig/icm-architect) skill. ICMMon is an independent project and is not affiliated with them.
 - Built on the open-source libraries from [Charm](https://charm.sh) and [fsnotify](https://github.com/fsnotify/fsnotify).
 - ICMMon itself was built with Claude Code.
 
