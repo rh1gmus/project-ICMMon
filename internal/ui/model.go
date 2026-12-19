@@ -13,7 +13,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/glamour/ansi"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	"github.com/rh1gmus/project-ICMMon/internal/icm"
 	"github.com/rh1gmus/project-ICMMon/internal/preview"
@@ -24,22 +25,28 @@ import (
 
 // Version is shown in the title bar. Release builds set it with
 // -ldflags "-X github.com/rh1gmus/project-ICMMon/internal/ui.Version=v1.2.3".
-var Version = "v0.2.0"
+var Version = "v0.3.0"
 
 // Options configure the interface.
 type Options struct {
 	Root       string
 	Sort       tree.SortMode
-	Flat       bool          // start in the flat "recent files" list
-	Follow     bool          // jump to the newest written file on every change
-	Raw        bool          // start with Markdown source instead of rendered
-	ShowHidden bool          // show dot files
-	Ignore     []string      // names to skip; nil means tree.DefaultIgnore
-	Style      string        // glamour style: dark, light, notty, ...
-	Poll       time.Duration // force polling at this interval; 0 = file events
-	Hot        time.Duration // how long a written file stays marked [!] and its highlight fades
-	MaxEntries int           // stop scanning after this many entries
-	Theme      *Theme
+	Flat       bool     // start in the flat "recent files" list
+	Follow     bool     // jump to the newest written file on every change
+	Raw        bool     // start with Markdown source instead of rendered
+	ShowHidden bool     // show dot files
+	Ignore     []string // names to skip; nil means tree.DefaultIgnore
+	// Style forces a Glamour style (dark, light, notty, ...) for Markdown.
+	// Empty lets the theme colour Markdown, falling back to FallbackStyle for
+	// themes that don't (the default theme).
+	Style         string
+	FallbackStyle string        // "dark" when empty
+	Poll          time.Duration // force polling at this interval; 0 = file events
+	Hot           time.Duration // how long a written file stays marked [!] and its highlight fades
+	MaxEntries    int           // stop scanning after this many entries
+	Theme         *Theme        // nil means DefaultTheme
+	// NoBg keeps the terminal's own background even when the theme has one.
+	NoBg bool
 	// NoSession skips the start-up snapshot, so there is no diff or edit list
 	// until c is pressed.
 	NoSession bool
@@ -71,6 +78,9 @@ const (
 type Model struct {
 	opt   Options
 	st    styles
+	theme Theme
+	paint painter
+	md    *ansi.StyleConfig // Markdown colours from the theme; nil = opt.Style
 	root  string
 	info  icm.Info
 	res   *tree.Result
@@ -155,8 +165,8 @@ func New(opt Options) (*Model, error) {
 	if opt.Hot <= 0 {
 		opt.Hot = time.Minute
 	}
-	if opt.Style == "" {
-		opt.Style = "dark"
+	if opt.FallbackStyle == "" {
+		opt.FallbackStyle = "dark"
 	}
 	if opt.MaxEntries == 0 {
 		opt.MaxEntries = 50000
@@ -167,7 +177,6 @@ func New(opt Options) (*Model, error) {
 	}
 	m := &Model{
 		opt:      opt,
-		st:       newStyles(th),
 		root:     abs,
 		sortMode: opt.Sort,
 		flat:     opt.Flat,
@@ -179,6 +188,7 @@ func New(opt Options) (*Model, error) {
 		width:    100,
 		hgt:      30,
 	}
+	m.applyTheme(th)
 	m.now = m.clock()
 	fi := textinput.New()
 	fi.Prompt = "/ "
@@ -561,11 +571,12 @@ func (m *Model) refreshView(changed []string) {
 		return
 	}
 	m.viewErr = ""
-	key := fmt.Sprintf("%s|%d|%d|%d|%t|%s", rel, c.ModTime.UnixNano(), c.Size, m.vp.Width, m.raw, m.opt.Style)
+	style, custom := m.markdownStyle()
+	key := fmt.Sprintf("%s|%d|%d|%d|%t|%s|%s", rel, c.ModTime.UnixNano(), c.Size, m.vp.Width, m.raw, style, m.theme.Name)
 	if rel == m.shown && key == m.renderKey {
 		return
 	}
-	out, _ := preview.Render(c, preview.Options{Width: m.vp.Width - 2, Style: m.opt.Style, Raw: m.raw})
+	out, _ := preview.Render(c, preview.Options{Width: m.vp.Width - 2, Style: style, Styles: custom, Raw: m.raw})
 	m.content = c
 	m.setView(rel, key, out)
 }
@@ -831,6 +842,14 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.hidden = !m.hidden
 		m.Rescan()
 		return m, nil
+	case "T":
+		i := themeIndex(m.theme.Name)
+		next := Themes[(i+1)%len(Themes)]
+		m.applyTheme(next)
+		m.renderKey = ""
+		m.refreshView(nil)
+		m.status = "Theme: " + next.Name + " (start with --theme " + next.Name + " to keep it)"
+		return m, nil
 	case "R", "ctrl+r":
 		m.Rescan()
 		m.status = "Rescanned"
@@ -996,7 +1015,7 @@ func (m *Model) Rows() []string {
 func (m *Model) Shown() string { return m.shown }
 
 // ViewText returns the visible text of the view pane, without colours.
-func (m *Model) ViewText() string { return ansi.Strip(m.vp.View()) }
+func (m *Model) ViewText() string { return xansi.Strip(m.vp.View()) }
 
 // Edited returns the Rel of every file written this session, newest first.
 func (m *Model) Edited() []string {
@@ -1019,4 +1038,31 @@ func (m *Model) WatchMode() string {
 		return ""
 	}
 	return m.watcher.Mode
+}
+
+// applyTheme switches every colour, including the Markdown colours and the
+// painted background, to t.
+func (m *Model) applyTheme(t Theme) {
+	m.theme = t
+	m.st = newStyles(t)
+	m.md = MarkdownStyle(t)
+	m.paint = painter{}
+	if !m.opt.NoBg {
+		m.paint = newPainter(t)
+	}
+}
+
+// ThemeName is the name of the theme in use.
+func (m *Model) ThemeName() string { return m.theme.Name }
+
+// markdownStyle says how to colour Markdown: a forced --style wins, then the
+// theme's own colours, then the fallback style.
+func (m *Model) markdownStyle() (string, *ansi.StyleConfig) {
+	if m.opt.Style != "" {
+		return m.opt.Style, nil
+	}
+	if m.md != nil {
+		return "theme", m.md
+	}
+	return m.opt.FallbackStyle, nil
 }

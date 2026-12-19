@@ -94,6 +94,7 @@ icmmon examples/sample-workspace
 | `o` | ICM stage summary and the next stage to work on |
 | `.` | Show or hide dot files |
 | `R` | Rescan now |
+| `T` | Next colour theme (see [Themes](#themes)) |
 | `F1` or `?` | Help |
 | `q` | Quit |
 
@@ -107,11 +108,34 @@ icmmon examples/sample-workspace
 | `--raw` | off | Show Markdown source instead of rendering it |
 | `--hidden` | off | Show dot files and folders |
 | `--ignore` | `.git,node_modules,__pycache__,.venv,venv,.DS_Store,Thumbs.db,.idea,.vscode` | Names to skip |
-| `--style` | `auto` | Markdown style: `auto`, `dark`, `light`, `notty`, `dracula`, `tokyo-night`, `pink`, `ascii` |
+| `--theme` | `default` | Colour theme: `default`, `neon`, `matrix`, `techno`, `acid`, `ultraviolet`, `redline`, `cream`. `--theme list` describes them. `ICMMON_THEME` sets the default |
+| `--no-bg` | off | Keep your terminal's own background instead of the theme's |
+| `--style` | `auto` | Markdown style: `auto` (follow the theme), `dark`, `light`, `notty`, `dracula`, `tokyo-night`, `pink`, `ascii`. Any value other than `auto` overrides the theme's Markdown colours |
 | `--poll` | off | Poll for changes at this interval instead of using file events |
 | `--hot` | `1m` | How long a written file stays marked `[!]`; its highlight fades over this time |
 | `--no-session` | off | Skip the start-up snapshot; press `c` to start a session later |
 | `--version` | | Print the version |
+
+### Themes
+
+Eight colour themes are built in. Each one colours everything: the tree, the fading recent-write highlight, diff lines, ICM markers, the title bar and the rendered Markdown, code blocks included. Every theme except `default` also paints its own background, so it looks the same in any terminal.
+
+```bash
+icmmon --theme neon                 # pick one at start
+export ICMMON_THEME=matrix          # or make it your default (PowerShell: $env:ICMMON_THEME = "matrix")
+icmmon --theme list                 # names and a line about each
+```
+
+Press `T` while it runs to step through them; the key bar shows which one is on. `T` doesn't save anything, so use `--theme` or `ICMMON_THEME` to keep one. `--no-bg` keeps your terminal's own background (for a transparent terminal, say) while still using the theme's colours. The themes need a terminal with true colour or 256 colours; Windows Terminal, iTerm2, and most Linux terminals have it.
+
+| | |
+| --- | --- |
+| **default**: the original look, on your terminal's own background<br>![default](docs/themes/default.png) | **neon**: Cyberdelia, hot pink and cyan on deep indigo<br>![neon](docs/themes/neon.png) |
+| **matrix**: green phosphor on black; new writes glow white<br>![matrix](docs/themes/matrix.png) | **techno**: electric blue with an acid yellow selection<br>![techno](docs/themes/techno.png) |
+| **acid** (green tint): toxic lime and teal<br>![acid](docs/themes/acid.png) | **ultraviolet** (purple tint): violet and orchid<br>![ultraviolet](docs/themes/ultraviolet.png) |
+| **redline** (red tint): warning-light red and amber<br>![redline](docs/themes/redline.png) | **cream** (high contrast light): near-black ink on soft cream<br>![cream](docs/themes/cream.png) |
+
+The pictures come from the sample workspace with a few files backdated so the recent-write fade shows. To redraw them after changing a theme, run `tools/themeshots/make.sh` (needs Python 3 with Pillow and the DejaVu Sans Mono fonts). Every theme is tested for readable contrast; `cream` is held to at least 12:1 for body text.
 
 ### Live updates
 
@@ -142,12 +166,13 @@ internal/session/    the start-of-session snapshot and the list of files written
 internal/diff/       line-by-line diff (Myers) grouped into hunks
 internal/preview/    loading files and rendering Markdown
 internal/watch/      file events with a polling fallback
-internal/ui/         the Bubble Tea interface; colours live in theme.go
+internal/ui/         the Bubble Tea interface; colours live in theme.go and themes.go
 examples/            a small sample ICM workspace
-docs/                the design mockup and a screenshot
+tools/themeshots/    draws the theme pictures in docs/themes
+docs/                the design mockup, a screenshot and the theme pictures
 ```
 
-All colours and text styles are in [internal/ui/theme.go](internal/ui/theme.go), so the look can be changed in one place.
+Styles are built from a `Theme` in [internal/ui/theme.go](internal/ui/theme.go), and the built-in themes are listed in [internal/ui/themes.go](internal/ui/themes.go). To add one, add an entry there: the tests check that its colours parse and keep enough contrast.
 
 ## Development
 

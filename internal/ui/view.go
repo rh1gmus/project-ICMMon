@@ -20,6 +20,11 @@ func (m *Model) View() string {
 	if m.width < 50 || m.hgt < 10 {
 		return fmt.Sprintf("ICMMon needs a window of at least 50x10 (this one is %dx%d).", m.width, m.hgt)
 	}
+	return m.paint.paint(m.frame(), m.width)
+}
+
+// frame draws everything before the theme background is painted in.
+func (m *Model) frame() string {
 	lw := m.leftWidth()
 	rw := m.width - lw
 	bh := m.bodyHeight()
@@ -97,7 +102,7 @@ func (m *Model) keyBar() string {
 	keys := [][2]string{
 		{"↑↓", "move"}, {"Enter", "open"}, {"f", "follow"}, {"d", "diff"}, {"e", "edits"},
 		{"[ ]", "step edits"}, {"o", "stages"}, {"s", "sort"}, {"r", "raw"}, {"/", "filter"},
-		{"?", "help"}, {"q", "quit"},
+		{"T", "theme"}, {"?", "help"}, {"q", "quit"},
 	}
 	var parts []string
 	for _, k := range keys {
@@ -121,9 +126,9 @@ func (m *Model) keyBar() string {
 
 // drawBox draws a square-cornered box with a title set into its top border.
 func (m *Model) drawBox(title string, w, h int, lines []string, focused bool) string {
-	bc := m.st.muted
+	bc := m.st.border
 	if focused {
-		bc = m.st.accent
+		bc = m.st.borderHot
 	}
 	inner := w - 2
 	t := ansi.Truncate(title, inner-2, "…")
@@ -541,6 +546,7 @@ func (m *Model) helpBox() string {
 		k("c", "start a new session (new diff baseline)"),
 		k("o", "ICM stage summary and next stage"),
 		k(".", "show or hide dot files"),
+		k("T", "next colour theme (--theme picks one at start)"),
 		k("R", "rescan now"),
 		k("q", "quit"),
 		"",

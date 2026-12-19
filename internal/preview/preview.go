@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/glamour"
+	"github.com/charmbracelet/glamour/ansi"
 
 	"github.com/rh1gmus/project-ICMMon/internal/icm"
 )
@@ -91,7 +92,9 @@ func IsBinary(b []byte) bool {
 type Options struct {
 	Width int    // wrap width in cells
 	Style string // glamour style: "dark", "light", "notty", "ascii", "dracula", ...
-	Raw   bool   // show Markdown source instead of rendering it
+	// Styles, when set, replaces Style with custom colours (ICMMon's themes).
+	Styles *ansi.StyleConfig
+	Raw    bool // show Markdown source instead of rendering it
 }
 
 // Render turns loaded content into display text.
@@ -108,7 +111,7 @@ func Render(c Content, opt Options) (string, error) {
 	text = strings.ReplaceAll(text, "\t", "    ")
 	var out string
 	if !opt.Raw && icm.IsMarkdown(c.Path) {
-		r, err := RenderMarkdown([]byte(text), opt.Width, opt.Style)
+		r, err := renderMarkdown([]byte(text), opt.Width, opt.Style, opt.Styles)
 		if err != nil {
 			out = text // fall back to the source
 		} else {
@@ -127,6 +130,10 @@ func Render(c Content, opt Options) (string, error) {
 // ICM uses for labels, is shown as a yaml code block instead of being
 // mistaken for a heading.
 func RenderMarkdown(body []byte, width int, style string) (string, error) {
+	return renderMarkdown(body, width, style, nil)
+}
+
+func renderMarkdown(body []byte, width int, style string, custom *ansi.StyleConfig) (string, error) {
 	if width < 20 {
 		width = 20
 	}
@@ -146,8 +153,14 @@ func RenderMarkdown(body []byte, width int, style string) (string, error) {
 		b.Write(rest)
 		src = b.Bytes()
 	}
+	look := glamour.WithStandardStyle(style)
+	if custom != nil {
+		// Custom (theme) colours are exact hex values; keep them exact in code
+		// blocks too instead of rounding to the 256-colour palette.
+		look = glamour.WithOptions(glamour.WithStyles(*custom), glamour.WithChromaFormatter("terminal16m"))
+	}
 	r, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle(style),
+		look,
 		glamour.WithWordWrap(width),
 		glamour.WithPreservedNewLines(),
 	)
