@@ -1,0 +1,1317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No network: the page loads nothing and sends nothing. It only reads the folder you pick. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICMMon</title>
+<style>
+/* Themes: the same colours as the terminal ICMMon (internal/ui/themes.go). */
+[data-theme=default]{--bg:#0B1015;--text:#D7DAE0;--muted:#7A8290;--accent:#22C3D6;--hot:#F5A623;--live:#3DDC84;--fail:#FF5F56;--warn:#E5C07B;--border:#39414C;--borderhot:#22C3D6;--barbg:#0E5E6F;--barfg:#E6F7FA;--barlive:#3DDC84;--barwarn:#E5C07B;--selbg:#22C3D6;--selfg:#0B1015;--popup:#151A21;color-scheme:dark}
+[data-theme=neon]{--bg:#0B0220;--text:#E4E8FF;--muted:#8B7DB5;--accent:#05D9E8;--hot:#F9F871;--live:#39FF88;--fail:#FF4040;--warn:#FFB000;--border:#4A3580;--borderhot:#FF2A6D;--barbg:#2A0B52;--barfg:#FF71CE;--barlive:#39FF88;--barwarn:#FFB000;--selbg:#FF2A6D;--selfg:#0B0220;--popup:#1A0838;color-scheme:dark}
+[data-theme=matrix]{--bg:#010801;--text:#9CF5A6;--muted:#2F8A3B;--accent:#00FF41;--hot:#F0FFF0;--live:#00FF41;--fail:#FF3B30;--warn:#C8FF00;--border:#145A20;--borderhot:#00FF41;--barbg:#003B00;--barfg:#00FF41;--barlive:#00FF41;--barwarn:#C8FF00;--selbg:#00FF41;--selfg:#001A00;--popup:#021A05;color-scheme:dark}
+[data-theme=techno]{--bg:#05070F;--text:#D6E4FF;--muted:#5F7099;--accent:#00B3FF;--hot:#FFE600;--live:#00FFA3;--fail:#FF2E63;--warn:#FF9F1C;--border:#24365C;--borderhot:#00B3FF;--barbg:#0A1F3D;--barfg:#7FDBFF;--barlive:#00FFA3;--barwarn:#FF9F1C;--selbg:#FFE600;--selfg:#05070F;--popup:#0B1426;color-scheme:dark}
+[data-theme=acid]{--bg:#07120D;--text:#D8F5E3;--muted:#5E8C74;--accent:#2DE2C1;--hot:#F5FF5C;--live:#A6FF00;--fail:#FF4D6D;--warn:#FFC857;--border:#24503A;--borderhot:#A6FF00;--barbg:#133524;--barfg:#A6FF00;--barlive:#A6FF00;--barwarn:#FFC857;--selbg:#A6FF00;--selfg:#07120D;--popup:#0E2219;color-scheme:dark}
+[data-theme=ultraviolet]{--bg:#120A1F;--text:#ECE0FF;--muted:#8A76AD;--accent:#B967FF;--hot:#FF9DE2;--live:#7CFFCB;--fail:#FF5C7A;--warn:#FFD36E;--border:#3E2A60;--borderhot:#B967FF;--barbg:#2D1650;--barfg:#D9B8FF;--barlive:#7CFFCB;--barwarn:#FFD36E;--selbg:#B967FF;--selfg:#120A1F;--popup:#1F1236;color-scheme:dark}
+[data-theme=redline]{--bg:#140606;--text:#F7E1E1;--muted:#9A6464;--accent:#FF4545;--hot:#FFB347;--live:#9BE564;--fail:#FF5CC8;--warn:#FFD166;--border:#5A2020;--borderhot:#FF4545;--barbg:#4A0D0D;--barfg:#FFB3B3;--barlive:#9BE564;--barwarn:#FFD166;--selbg:#FF4545;--selfg:#140606;--popup:#260B0B;color-scheme:dark}
+[data-theme=cream]{--bg:#F5EEDC;--text:#1E1A15;--muted:#6B6052;--accent:#0B5D73;--hot:#B4470A;--live:#25702A;--fail:#B3261E;--warn:#8A5A00;--border:#A89C86;--borderhot:#0B5D73;--barbg:#0B5D73;--barfg:#FBF7EC;--barlive:#A8F0AC;--barwarn:#FFD98A;--selbg:#0B5D73;--selfg:#FBF7EC;--popup:#EADFC5;color-scheme:light}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:13px/1.45 ui-monospace,"Cascadia Mono","Cascadia Code",Consolas,"SF Mono",Menlo,"DejaVu Sans Mono",monospace}
+button,select{font:inherit;color:inherit}
+.m{color:var(--muted)} .accent{color:var(--accent)} .hot{color:var(--hot)} .live{color:var(--live)} .fail{color:var(--fail)} .warn{color:var(--warn)}
+.entry{color:var(--accent);font-weight:bold} .contract{color:var(--accent)} .meta{color:var(--muted);font-style:italic} .pointer{color:var(--muted)} .stage{font-weight:bold}
+
+#bar{display:flex;align-items:center;gap:.6em;padding:.25em .6em;background:var(--barbg);color:var(--barfg);min-height:2em}
+#info{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#btns{display:flex;gap:.3em;flex:none}
+#bar .sep{opacity:.55}
+#bar .brand{font-weight:bold}
+#bar .on{color:var(--barlive)} #bar .warnb{color:var(--barwarn)}
+#bar button{background:transparent;border:1px solid color-mix(in srgb,var(--barfg) 35%,transparent);border-radius:3px;padding:0 .5em;cursor:pointer}
+#bar button:hover{border-color:var(--barfg)}
+#bar button.active{background:var(--barfg);color:var(--barbg)}
+
+main{flex:1;display:flex;min-height:0;gap:0}
+.pane{display:flex;flex-direction:column;min-width:0;border:1px solid var(--border);margin:4px;border-radius:4px}
+.pane.focus{border-color:var(--borderhot)}
+#left{width:40%;min-width:220px;resize:horizontal;overflow:hidden}
+#right{flex:1}
+.ptitle{padding:.15em .6em;border-bottom:1px solid var(--border);display:flex;gap:.6em;align-items:baseline;white-space:nowrap;overflow:hidden}
+.ptitle .t{color:var(--accent);font-weight:bold;overflow:hidden;text-overflow:ellipsis}
+.ptitle .tag{color:var(--muted)}
+.ptitle .tag.click{cursor:pointer;text-decoration:underline dotted}
+#filterbox{display:none;padding:.2em .6em;border-bottom:1px solid var(--border)}
+#filterbox.on{display:flex;gap:.5em}
+#filter{flex:1;background:var(--popup);color:var(--text);border:1px solid var(--border);font:inherit;padding:0 .3em}
+.scroll{flex:1;overflow:auto;outline:none}
+#tree{padding:.2em 0}
+.row{white-space:pre;padding:0 .6em;cursor:default;line-height:1.5}
+.row:hover{background:color-mix(in srgb,var(--selbg) 12%,transparent)}
+.row.sel{background:var(--selbg);color:var(--selfg)}
+.row.sel *{color:inherit!important}
+.empty{padding:1em;color:var(--muted)}
+
+#view{padding:.6em 1em}
+#view pre{margin:0;white-space:pre-wrap;word-break:break-word;font:inherit}
+.code{display:flex;gap:1em}
+.code .ln{color:var(--muted);text-align:right;user-select:none;white-space:pre}
+.code .src{flex:1;white-space:pre-wrap;word-break:break-word;margin:0;font:inherit}
+.info td{padding:.05em 1.2em .05em 0;vertical-align:top}
+.info td:first-child{color:var(--muted)}
+.notice{color:var(--muted);margin:.5em 0}
+
+.md{max-width:100ch;line-height:1.55}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{color:var(--accent);margin:1em 0 .4em;line-height:1.3}
+.md h1{font-size:1.35em;border-bottom:1px solid var(--border);padding-bottom:.2em}
+.md h2{font-size:1.18em} .md h3{font-size:1.05em} .md h4,.md h5,.md h6{font-size:1em}
+.md p{margin:.5em 0}
+.md code{background:var(--popup);padding:0 .25em;border-radius:3px;color:var(--warn)}
+.md pre{background:var(--popup);padding:.6em .8em;border-radius:4px;overflow:auto;border:1px solid var(--border)}
+.md pre code{background:none;padding:0;color:var(--text)}
+.md pre .lang{display:block;color:var(--muted);font-size:.85em;margin-bottom:.3em}
+.md blockquote{margin:.5em 0;padding:.1em .9em;border-left:3px solid var(--accent);color:var(--muted)}
+.md ul,.md ol{margin:.4em 0;padding-left:1.8em}
+.md li.task{list-style:none;margin-left:-1.3em}
+.md .box{color:var(--accent)} .md .box.done{color:var(--live)}
+.md table{border-collapse:collapse;margin:.6em 0}
+.md th,.md td{border:1px solid var(--border);padding:.15em .6em}
+.md th{color:var(--accent);background:var(--popup)}
+.md hr{border:0;border-top:1px solid var(--border);margin:1em 0}
+.md .link{color:var(--accent);text-decoration:underline}
+.md .link.file{cursor:pointer}
+.md .fm{margin-bottom:1em}
+.md img,.imgview img{max-width:100%}
+
+.diff .add{color:var(--live)} .diff .del{color:var(--fail)} .diff .hunk{color:var(--accent)} .diff .ctx{color:var(--text)}
+.diff .line{white-space:pre-wrap;word-break:break-word}
+.sum{border-collapse:collapse;margin:.4em 0 1em}
+.sum td,.sum th{padding:.05em 1.4em .05em 0;text-align:left;white-space:nowrap}
+.sum th{color:var(--muted);font-weight:normal}
+.group{color:var(--accent);font-weight:bold;margin-top:.8em}
+
+#foot{display:flex;gap:1em;padding:.15em .6em;border-top:1px solid var(--border)}
+#keys{flex:1;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status{flex:none;max-width:55%;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#keys b{color:var(--accent);font-weight:normal}
+
+.overlay{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 70%,transparent);display:none;align-items:center;justify-content:center;z-index:10}
+.overlay.on{display:flex}
+.card{background:var(--popup);border:1px solid var(--borderhot);border-radius:6px;padding:1.2em 1.6em;max-width:min(860px,94vw);max-height:90vh;overflow:auto}
+.card h1{color:var(--accent);font-size:1.4em;margin:.1em 0 .4em}
+.card h2{color:var(--accent);font-size:1.05em;margin:1em 0 .3em}
+.card p{margin:.45em 0;line-height:1.55}
+.card .btn{display:inline-block;margin:.3em .5em .3em 0;padding:.35em 1em;background:var(--selbg);color:var(--selfg);border:0;border-radius:4px;cursor:pointer;font-weight:bold}
+.card .btn.alt{background:transparent;color:var(--accent);border:1px solid var(--accent);font-weight:normal}
+.card table td{padding:.05em 1.2em .05em 0;vertical-align:top}
+.card table td:first-child{color:var(--accent);white-space:nowrap}
+.card select{background:var(--bg);border:1px solid var(--border);padding:0 .3em}
+.drop{outline:2px dashed var(--accent);outline-offset:-6px}
+.ascii{color:var(--accent);white-space:pre;line-height:1.15;margin:0 0 .6em}
+</style>
+</head>
+<body data-theme="default">
+<div id="bar">
+  <div id="info"><span class="brand">ICMMon</span> <span class="sep">│</span> <span id="rootname">no folder</span>
+  <span id="icmtag"></span> <span id="livetag"></span> <span id="sesstag"></span></div>
+  <div id="btns">
+  <button id="b-follow" title="Follow the newest written file (f)">follow</button>
+  <button id="b-diff" title="Diff since the session started (d)">diff</button>
+  <button id="b-edits" title="Files written this session (e)">edits</button>
+  <button id="b-stages" title="ICM stage summary (o)">stages</button>
+  <button id="b-theme" title="Next colour theme (T)">theme</button>
+  <button id="b-help" title="Help and settings (?)">?</button>
+  <button id="b-folder" title="Open another folder">folder…</button>
+  </div>
+</div>
+<main>
+  <section class="pane focus" id="left">
+    <div class="ptitle"><span class="t" id="treetitle">Files</span><span class="tag click" id="sorttag" title="Change the order (s)"></span><span class="tag" id="counttag"></span></div>
+    <div id="filterbox"><span class="accent">/</span><input id="filter" spellcheck="false" placeholder="filter by name; Enter keeps it, Esc clears it"></div>
+    <div class="scroll" id="tree" tabindex="0" role="tree" aria-label="Files"></div>
+  </section>
+  <section class="pane" id="right">
+    <div class="ptitle"><span class="t" id="viewtitle">—</span><span class="tag" id="viewtag"></span></div>
+    <div class="scroll" id="view" tabindex="0" aria-label="File view"></div>
+  </section>
+</main>
+<div id="foot"><div id="keys"></div><div id="status"></div></div>
+
+<div class="overlay on" id="welcome"><div class="card">
+<pre class="ascii"> ___ ___ __  __ __  __
+|_ _/ __|  \/  |  \/  |___ _ _
+ | | (__| |\/| | |\/| / _ \ ' \
+|___\___|_|  |_|_|  |_\___/_||_|</pre>
+<p>Watch an ICM workspace while an agent works in it: the folder tree with ICM markers on the left, the file you pick on the right, Markdown rendered, and the newest writes glowing and fading.</p>
+<p>This page is read-only. It never writes, moves or deletes anything, and it loads nothing from the internet.</p>
+<div id="w-actions">
+  <button class="btn" id="w-pick">Choose an ICM folder…</button>
+  <button class="btn alt" id="w-again" hidden></button>
+  <button class="btn alt" id="w-sample">Explore with sample data</button>
+</div>
+<p class="notice" id="w-note"></p>
+<p class="m">You can also drop a folder onto this page. Press <span class="accent">?</span> any time for keys and settings.</p>
+</div></div>
+
+<div class="overlay" id="help"><div class="card" id="helpcard"></div></div>
+
+<script>
+'use strict';
+(() => {
+const VERSION = 'web 0.1.0';
+const $ = (id) => document.getElementById(id);
+
+// ---------- constants ----------
+const HEAT_LEVELS = 5;
+const DEFAULT_IGNORE = ['.git', 'node_modules', '__pycache__', '.venv', 'venv', '.DS_Store', 'Thumbs.db', '.idea', '.vscode'];
+const MAX_ENTRIES = 50000;          // stop scanning past this many entries (as the terminal version)
+const BASE_FILE_CAP = 2 << 20;      // session snapshot: 2 MiB per file
+const BASE_TOTAL_CAP = 64 << 20;    // ... and 64 MiB in all
+const VIEW_CAP = 2 << 20;           // show at most the first 2 MiB of a file
+const THEMES = [
+  ['default', 'the original look: cyan on a dark background'],
+  ['neon', 'Cyberdelia: hot pink and cyan on deep indigo'],
+  ['matrix', 'green phosphor on black; new writes glow white like falling code'],
+  ['techno', 'club lights: electric blue with acid yellow selection'],
+  ['acid', 'green tint: toxic lime and teal on a dark green base'],
+  ['ultraviolet', 'purple tint: violet and orchid on blacklight purple'],
+  ['redline', 'red tint: warning-light red and amber on near-black'],
+  ['cream', 'high contrast light: near-black ink on soft cream paper'],
+];
+const SORTS = [['name', 'Name'], ['recent', 'Most recent'], ['size', 'Size'], ['type', 'Type']];
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif']);
+const MD_EXT = new Set(['md', 'markdown', 'mdown', 'mkd']);
+
+// ---------- small helpers ----------
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ext = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
+function ago(t, now) {
+  if (!t) return '—';
+  const s = (now - t) / 1000;
+  if (s < 2) return 'now';
+  if (s < 60) return Math.floor(s) + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm';
+  if (s < 48 * 3600) return Math.floor(s / 3600) + 'h';
+  if (s < 365 * 86400) return Math.floor(s / 86400) + 'd';
+  return new Date(t).toISOString().slice(0, 7);
+}
+function humanSize(n) {
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return (n < 10 ? n.toFixed(1) : Math.round(n)) + ' ' + u[i];
+}
+const chunkRe = /(\d+)|(\D+)/g;
+function naturalCmp(a, b) {
+  const x = a.toLowerCase().match(chunkRe) || [], y = b.toLowerCase().match(chunkRe) || [];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const p = x[i], q = y[i];
+    if (p === q) continue;
+    const pn = /^\d/.test(p), qn = /^\d/.test(q);
+    if (pn && qn) { const d = Number(p) - Number(q); if (d) return d; if (p.length !== q.length) return p.length - q.length; continue; }
+    return p < q ? -1 : 1;
+  }
+  return x.length - y.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('icmmon.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('icmmon.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
+};
+
+// ---------- ICM conventions (same rules as internal/icm) ----------
+const STAGE_RE = /^(\d{2,})_(.+)$/;
+const POINTERS = new Set(['CLAUDE.md', 'GEMINI.md', '.cursorrules', 'COPILOT.md']);
+function classifyDir(name) {
+  if (name.startsWith('_')) return 'meta';
+  if (name === 'output') return 'output';
+  if (name === 'references') return 'references';
+  if (STAGE_RE.test(name)) return 'stage';
+  return 'plain';
+}
+function classifyFile(name) {
+  if (name === 'AGENTS.md') return 'entry';
+  if (name === 'CONTEXT.md') return 'contract';
+  if (name.toLowerCase() === 'check.md') return 'check';
+  if (name === '_index.md') return 'index';
+  if (POINTERS.has(name)) return 'pointer';
+  return 'plain';
+}
+// First non-blank line of check.md: "pass", "fail: why", or (sign-off benches) "open: waiting on ...".
+function parseCheck(text) {
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const l = line.toLowerCase();
+    for (const w of ['pass', 'fail', 'open']) {
+      if (l === w || l.startsWith(w + ':') || l.startsWith(w + ' ')) {
+        return { state: w, reason: w === 'pass' ? '' : line.slice(4).trim().replace(/^:\s*/, '') };
+      }
+    }
+    return { state: 'unknown', reason: '' };
+  }
+  return { state: 'unknown', reason: '' };
+}
+const CHECK_RANK = { none: 0, pass: 1, open: 2, unknown: 3, fail: 4 };
+const CHECK_MARK = { pass: '✓', fail: '✗', open: '◌', unknown: '?' };
+const CHECK_WORD = { pass: 'pass', fail: 'fail', open: 'open', unknown: 'unclear' };
+const CHECK_CLS = { pass: 'live', fail: 'fail', open: 'warn', unknown: 'warn' };
+function mergeCheck(n, state, reason) {
+  if (CHECK_RANK[state] > CHECK_RANK[n.check]) { n.check = state; n.checkReason = reason; }
+}
+function splitFrontmatter(text) {
+  const b = text.replace(/^\ufeff/, '');
+  if (!/^---\r?\n/.test(b)) return [null, text];
+  const lines = b.split('\n');
+  for (let i = 1; i < lines.length; i++) {
+    const l = lines[i].replace(/\r$/, '');
+    if (l === '---' || l === '...') return [lines.slice(1, i).join('\n'), lines.slice(i + 1).join('\n')];
+  }
+  return [null, text];
+}
+
+// ---------- reading the folder ----------
+// Works on File System Access handles, or on the in-memory sample that mimics them.
+const textCache = new Map(); // rel -> {mtime, size, cap, r}
+function decode(buf) {
+  const bytes = new Uint8Array(buf);
+  const head = bytes.subarray(0, 8000);
+  for (let i = 0; i < head.length; i++) if (head[i] === 0) return { binary: true, text: '' };
+  return { binary: false, text: new TextDecoder('utf-8').decode(bytes) };
+}
+async function readNode(n, cap = VIEW_CAP) {
+  const want = Math.min(cap, n.size);
+  const hit = textCache.get(n.rel);
+  if (hit && hit.mtime === n.mtime && hit.size === n.size && hit.cap >= want) return hit.r;
+  let f = n.file;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (!f) f = await n.handle.getFile();
+      const blob = f.size > cap ? f.slice(0, cap) : f;
+      const r = decode(await blob.arrayBuffer());
+      r.truncated = f.size > cap;
+      textCache.set(n.rel, { mtime: n.mtime, size: n.size, cap: want, r });
+      return r;
+    } catch { f = null; } // the File went stale (written meanwhile): get it again once
+  }
+  return null;
+}
+
+function mkNode(name, rel, isDir, handle, parent) {
+  return { name, rel, isDir, handle, parent, children: [], size: 0, total: 0, mtime: 0, latest: 0,
+    kind: 'plain', stageNum: 0, hasContract: false, check: 'none', checkReason: '', file: null };
+}
+async function scanTree(rootHandle, opt) {
+  const res = { root: null, files: 0, dirs: 0, stages: 0, passes: 0, fails: 0, truncated: false, errors: 0, byRel: new Map(), fileList: [] };
+  const top = mkNode(rootHandle.name, '.', true, rootHandle, null);
+  res.root = top; res.byRel.set('.', top);
+  let count = 0;
+  async function walk(n) {
+    const entries = [];
+    try { for await (const e of n.handle.entries()) entries.push(e); } catch { res.errors++; return; }
+    const subs = [], files = [];
+    for (const [name, h] of entries) {
+      if (opt.ignore.has(name)) continue;
+      if (!opt.showHidden && name.startsWith('.')) continue;
+      if (name.endsWith('.crswap') || name.startsWith('~$')) continue; // browser and Office temp files
+      if (count >= MAX_ENTRIES) { res.truncated = true; break; }
+      count++;
+      const rel = n.rel === '.' ? name : n.rel + '/' + name;
+      const isDir = h.kind === 'directory';
+      const c = mkNode(name, rel, isDir, h, n);
+      n.children.push(c); res.byRel.set(rel, c);
+      if (isDir) {
+        res.dirs++; c.kind = classifyDir(name);
+        if (c.kind === 'stage') { res.stages++; c.stageNum = Number(STAGE_RE.exec(name)[1]); }
+        subs.push(c);
+      } else {
+        res.files++; c.kind = classifyFile(name);
+        if (c.kind === 'contract') n.hasContract = true;
+        files.push(c); res.fileList.push(c);
+      }
+    }
+    await Promise.all(files.map(async (c) => {
+      try { const f = await c.handle.getFile(); c.file = f; c.size = c.total = f.size; c.mtime = c.latest = f.lastModified; } catch { res.errors++; }
+    }));
+    await Promise.all(subs.map(walk));
+    for (const c of files) {
+      if (c.kind !== 'check') continue;
+      const r = await readNode(c, 4096);
+      const v = r && !r.binary ? parseCheck(r.text) : { state: 'unknown', reason: '' };
+      c.check = v.state; c.checkReason = v.reason;
+      if (v.state === 'pass') res.passes++;
+      if (v.state === 'fail') res.fails++;
+    }
+    for (const c of n.children) {
+      n.total += c.total;
+      if (c.latest > n.latest) n.latest = c.latest;
+      if (!c.isDir && c.kind === 'check') mergeCheck(n, c.check, c.checkReason);
+      else if (c.isDir && c.kind === 'output' && c.check !== 'none') mergeCheck(n, c.check, c.checkReason); // a stage's verdict sits in output/
+    }
+  }
+  await walk(top);
+  return res;
+}
+
+// What kind of folder this is: a team bench (holds customers/<customer>/<project>/stages/, or sits one level above it),
+// an ICM workspace (AGENTS.md, or CONTEXT.md beside stage folders), or a plain folder.
+function detect(res) {
+  const kids = res.root.children;
+  const has = (list, name, dir) => list.some((c) => c.name === name && c.isDir === dir);
+  if (has(kids, 'customers', true)) return { kind: 'bench', label: 'team bench' };
+  const sub = kids.find((c) => c.isDir && has(c.children, 'customers', true));
+  if (sub) return { kind: 'bench', label: 'team bench (' + sub.name + ')' };
+  const entry = has(kids, 'AGENTS.md', false);
+  const ctx = has(kids, 'CONTEXT.md', false);
+  const stageLike = kids.some((c) => c.isDir && (c.kind === 'stage' || c.name === 'stages'));
+  if (entry || (ctx && stageLike)) return { kind: 'workspace', label: 'ICM workspace' };
+  if (res.stages) return { kind: 'stages', label: 'ICM stages' };
+  return { kind: 'plain', label: 'folder' };
+}
+
+// ---------- sorting and rows ----------
+function group(n) {
+  if (n.isDir) return n.kind === 'meta' ? 0 : 1;
+  return n.kind === 'entry' ? 2 : n.kind === 'pointer' ? 3 : n.kind === 'contract' ? 4 : 5;
+}
+const LESS = {
+  name: (a, b) => group(a) - group(b) || naturalCmp(a.name, b.name),
+  recent: (a, b) => b.latest - a.latest || naturalCmp(a.name, b.name),
+  size: (a, b) => b.total - a.total || naturalCmp(a.name, b.name),
+  type: (a, b) => (b.isDir - a.isDir) || (a.isDir ? 0 : ext(a.name).localeCompare(ext(b.name))) || naturalCmp(a.name, b.name),
+};
+function sortTree(n, mode) {
+  n.children.sort(LESS[mode]);
+  for (const c of n.children) if (c.isDir) sortTree(c, mode);
+}
+function flatten(root, expanded, keep) {
+  const rows = [];
+  (function walk(n, depth) {
+    const kids = keep ? n.children.filter((c) => keep.has(c.rel)) : n.children;
+    kids.forEach((c, i) => {
+      rows.push({ node: c, depth, isLast: i === kids.length - 1 });
+      if (c.isDir && (keep || expanded.has(c.rel))) walk(c, depth + 1);
+    });
+  })(root, 0);
+  return rows;
+}
+function filterKeep(res, q) {
+  q = q.toLowerCase();
+  const keep = new Set();
+  for (const n of res.byRel.values()) {
+    if (n.rel === '.' || !n.name.toLowerCase().includes(q)) continue;
+    for (let p = n; p && p.rel !== '.'; p = p.parent) keep.add(p.rel);
+    if (n.isDir) (function all(d) { for (const c of d.children) { keep.add(c.rel); if (c.isDir) all(c); } })(n);
+  }
+  return keep;
+}
+
+// ---------- session: snapshot at start, then diffs and the edit list ----------
+const BINARY = { binary: true }, TOOBIG = { tooBig: true };
+class Session {
+  constructor() {
+    this.start = Date.now(); this.base = new Map(); this.seen = new Map(); this.touched = new Map();
+    this.bytes = 0; this.ready = false;
+  }
+  async snapshot(res) {
+    for (const n of res.fileList) {
+      this.seen.set(n.rel, { mtime: n.mtime, size: n.size });
+      if (n.size > BASE_FILE_CAP || this.bytes + n.size > BASE_TOTAL_CAP) { this.base.set(n.rel, TOOBIG); continue; }
+      const r = await readNode(n, BASE_FILE_CAP);
+      if (!r) { this.base.set(n.rel, TOOBIG); continue; }
+      if (r.binary) { this.base.set(n.rel, BINARY); continue; }
+      this.base.set(n.rel, r.text); this.bytes += n.size;
+    }
+    this.ready = true;
+  }
+  touch(rel) {
+    let t = this.touched.get(rel);
+    if (!t) { t = { rel, created: false, deleted: false, writes: 0, last: 0, added: 0, removed: 0, noDiff: false, statKey: '' }; this.touched.set(rel, t); }
+    return t;
+  }
+  // Compare a new scan with what was seen. quiet: take new names as they are (after showing dot files).
+  update(res, quiet) {
+    const now = Date.now();
+    for (const n of res.fileList) {
+      const prev = this.seen.get(n.rel);
+      if (!prev) {
+        if (quiet) { this.seen.set(n.rel, { mtime: n.mtime, size: n.size }); continue; }
+        const t = this.touch(n.rel); t.created = !this.base.has(n.rel) || t.created; t.deleted = false; t.writes++; t.last = n.mtime || now;
+      } else if (prev.mtime !== n.mtime || prev.size !== n.size) {
+        const t = this.touch(n.rel); t.deleted = false; t.writes++; t.last = n.mtime || now;
+      }
+      this.seen.set(n.rel, { mtime: n.mtime, size: n.size });
+    }
+    for (const rel of [...this.seen.keys()]) {
+      if (res.byRel.has(rel)) continue;
+      this.seen.delete(rel);
+      if (quiet) continue;
+      const t = this.touch(rel); t.deleted = true; t.last = now;
+    }
+  }
+  baseText(rel) { const b = this.base.get(rel); return typeof b === 'string' ? b : b === undefined ? '' : null; }
+  list() { return [...this.touched.values()].sort((a, b) => b.last - a.last); }
+}
+
+// Myers diff on lines, with common ends trimmed first. null when too big to work out.
+function diffLines(a, b) {
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  let ea = a.length, eb = b.length;
+  while (ea > pre && eb > pre && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  const mid = myers(a.slice(pre, ea), b.slice(pre, eb));
+  if (!mid) return null;
+  return [...a.slice(0, pre).map((s) => ({ t: ' ', s })), ...mid, ...a.slice(ea).map((s) => ({ t: ' ', s }))];
+}
+function myers(a, b, maxD = 1000) {
+  const n = a.length, m = b.length;
+  if (n + m === 0) return [];
+  if (n + m > 60000) return null;
+  const lim = Math.min(n + m, maxD), off = lim + 1, v = new Int32Array(2 * lim + 3), trace = [];
+  for (let d = 0; d <= lim; d++) {
+    trace.push(v.slice());
+    for (let k = -d; k <= d; k += 2) {
+      let x = (k === -d || (k !== d && v[off + k - 1] < v[off + k + 1])) ? v[off + k + 1] : v[off + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+      v[off + k] = x;
+      if (x >= n && y >= m) {
+        // walk back through the trace
+        const ops = [];
+        let cx = n, cy = m;
+        for (let dd = trace.length - 1; dd >= 0; dd--) {
+          const tv = trace[dd], kk = cx - cy;
+          const pk = (kk === -dd || (kk !== dd && tv[off + kk - 1] < tv[off + kk + 1])) ? kk + 1 : kk - 1;
+          const px = tv[off + pk], py = px - pk;
+          while (cx > px && cy > py) { ops.push({ t: ' ', s: a[cx - 1] }); cx--; cy--; }
+          if (dd > 0) { if (cx === px) ops.push({ t: '+', s: b[cy - 1] }); else ops.push({ t: '-', s: a[cx - 1] }); }
+          cx = px; cy = py;
+        }
+        return ops.reverse();
+      }
+    }
+  }
+  return null;
+}
+const lines = (t) => (t === '' ? [] : t.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n'));
+function hunks(ops, ctx = 3) {
+  const out = []; let ai = 0, bi = 0, i = 0;
+  const pos = ops.map((o) => { const p = { a: ai, b: bi }; if (o.t !== '+') ai++; if (o.t !== '-') bi++; return p; });
+  while (i < ops.length) {
+    if (ops[i].t === ' ') { i++; continue; }
+    let s = Math.max(0, i - ctx), e = i;
+    for (;;) {
+      while (e < ops.length && ops[e].t !== ' ') e++;
+      let j = e; while (j < ops.length && ops[j].t === ' ' && j - e < 2 * ctx) j++;
+      if (j < ops.length && ops[j].t !== ' ') { e = j; continue; }
+      e = Math.min(ops.length, e + ctx); break;
+    }
+    const slice = ops.slice(s, e);
+    const na = slice.filter((o) => o.t !== '+').length, nb = slice.filter((o) => o.t !== '-').length;
+    out.push({ head: `@@ -${pos[s].a + 1},${na} +${pos[s].b + 1},${nb} @@`, ops: slice });
+    i = e;
+  }
+  return out;
+}
+
+// ---------- Markdown (no raw HTML: everything is escaped first) ----------
+function inline(src) {
+  const codes = [];
+  let s = src.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, __, c) => { codes.push('<code>' + esc(c.trim() || c) + '</code>'); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = esc(s);
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, alt, url) => `<span class="link" title="image: ${url}">[image: ${alt || url}]</span>`);
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, t, url) =>
+    /^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('#')
+      ? `<span class="link" title="${url}">${t}</span>`
+      : `<span class="link file" data-href="${url}" title="open ${url}">${t}</span>`);
+  s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>').replace(/__(?=\S)([\s\S]*?\S)__/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*\w])\*(?=\S)([^*]*?\S)\*(?!\*)/g, '$1<em>$2</em>').replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, '$1<em>$2</em>');
+  s = s.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
+  s = s.replace(/ {2,}\n/g, '<br>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
+}
+const LI_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const TABLE_SEP = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+function cells(line) { return line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')); }
+function renderMarkdown(text) {
+  const [fm, body] = splitFrontmatter(text);
+  let out = fm != null ? '<pre class="fm"><code><span class="lang">yaml frontmatter</span>' + esc(fm) + '</code></pre>' : '';
+  return out + blocks(body.replace(/\r\n/g, '\n').split('\n'));
+}
+function blocks(L) {
+  let out = '', i = 0;
+  while (i < L.length) {
+    const line = L[i];
+    if (!line.trim()) { i++; continue; }
+    let m;
+    if ((m = /^\s*(`{3,}|~{3,})\s*([^`\s]*)/.exec(line))) {
+      const fence = m[1]; const lang = m[2]; const code = []; i++;
+      while (i < L.length && !L[i].trim().startsWith(fence)) code.push(L[i++]);
+      i++;
+      out += '<pre><code>' + (lang ? '<span class="lang">' + esc(lang) + '</span>' : '') + esc(code.join('\n')) + '</code></pre>';
+      continue;
+    }
+    if ((m = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) { out += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; i++; continue; }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { out += '<hr>'; i++; continue; }
+    if (/^\s*>/.test(line)) {
+      const q = []; while (i < L.length && /^\s*>/.test(L[i])) q.push(L[i++].replace(/^\s*> ?/, ''));
+      out += '<blockquote>' + blocks(q) + '</blockquote>'; continue;
+    }
+    if (line.includes('|') && i + 1 < L.length && TABLE_SEP.test(L[i + 1]) && L[i + 1].includes('-')) {
+      const head = cells(line), al = cells(L[i + 1]).map((c) => (/^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : ''));
+      const st = (k) => (al[k] ? ` style="text-align:${al[k]}"` : '');
+      let t = '<table><thead><tr>' + head.map((h, k) => `<th${st(k)}>${inline(h)}</th>`).join('') + '</tr></thead><tbody>';
+      i += 2;
+      while (i < L.length && L[i].trim() && L[i].includes('|')) { t += '<tr>' + cells(L[i]).map((c, k) => `<td${st(k)}>${inline(c)}</td>`).join('') + '</tr>'; i++; }
+      out += t + '</tbody></table>'; continue;
+    }
+    if (LI_RE.test(line)) {
+      const items = [];
+      while (i < L.length) {
+        const mm = LI_RE.exec(L[i]);
+        if (mm) { items.push({ indent: mm[1].replace(/\t/g, '    ').length, ordered: /\d/.test(mm[2]), text: mm[3] }); i++; continue; }
+        if (L[i].trim() && /^\s+/.test(L[i]) && items.length) { items[items.length - 1].text += ' ' + L[i].trim(); i++; continue; }
+        if (!L[i].trim() && i + 1 < L.length && (LI_RE.test(L[i + 1]) || /^\s{2,}\S/.test(L[i + 1]))) { i++; continue; }
+        break;
+      }
+      const stack = [];
+      for (const it of items) {
+        const tag = it.ordered ? 'ol' : 'ul';
+        while (stack.length && it.indent < stack[stack.length - 1].indent) out += '</li></' + stack.pop().tag + '>';
+        if (stack.length && it.indent === stack[stack.length - 1].indent) out += '</li>';
+        else { out += '<' + tag + '>'; stack.push({ indent: it.indent, tag }); }
+        const tm = /^\[([ xX/])\]\s+(.*)$/.exec(it.text);
+        if (tm) {
+          const done = tm[1] !== ' ';
+          out += `<li class="task"><span class="box${tm[1].toLowerCase() === 'x' ? ' done' : ''}">${tm[1] === '/' ? '◐' : done ? '☑' : '☐'}</span> ${inline(tm[2])}`;
+        } else out += '<li>' + inline(it.text);
+      }
+      while (stack.length) out += '</li></' + stack.pop().tag + '>';
+      continue;
+    }
+    const p = [];
+    while (i < L.length && L[i].trim() && !/^\s*(`{3,}|~{3,}|#{1,6}\s|>)/.test(L[i]) && !(p.length && LI_RE.test(L[i]))) p.push(L[i++]);
+    if (!p.length) { p.push(L[i++]); }
+    out += '<p>' + inline(p.join('\n')) + '</p>';
+  }
+  return out;
+}
+
+// ---------- the in-memory sample (a copy of examples/sample-workspace) ----------
+const SAMPLE = {
+  'AGENTS.md': '# Sample workspace - a three-stage writing pipeline\n\nWhere you are: a small ICM workspace used to try out ICMMon.\n\n| Task | Go to |\n| --- | --- |\n| Research a topic | `01_research/CONTEXT.md` |\n| Draft from research | `02_draft/CONTEXT.md` |\n| Review the draft | `03_review/` |\n\nStable rules live in `_shared/`.\n',
+  'CLAUDE.md': '@AGENTS.md\n',
+  'CONTEXT.md': '# Pipeline - research, draft, review\n\n1. `01_research` gathers notes into `output/research.md`.\n2. `02_draft` turns them into `output/draft.md`.\n3. `03_review` checks the draft.\n',
+  'topic.md': 'Topic: folder structure versus agents\n',
+  '_shared': { 'voice.md': '---\ntype: reference\napplies-to: [02_draft]\n---\n# Voice - how drafts should sound\n\n- Plain words, short sentences.\n- Lead with the point.\n' },
+  '01_research': {
+    'CONTEXT.md': '# 01_research - gather notes\n\nOne job: collect what is known about the topic.\n\n## Inputs\n- Working (this run): `../topic.md`\n\n## Process\n1. Note each source and what it says.\n\n## Outputs\n- `research.md` -> `output/`\n\n## Check\nA script confirms every source has a link and writes `output/check.md`.\n',
+    output: {
+      'check.md': 'pass\n',
+      'research.md': '# Research notes\n\n- [x] Collect sources\n- [x] Summarise each one\n- [ ] Flag disagreements\n\n| Source | Says | Confidence |\n| --- | --- | --- |\n| Paper A | Folders cut tokens | Medium |\n| Blog B | Agents scale better | Low |\n',
+    },
+  },
+  '02_draft': {
+    'CONTEXT.md': '# 02_draft - write the draft\n\nOne job: turn research into a draft.\n\n## Inputs\n- Working (this run): `../01_research/output/research.md`\n- Reference (every run): `../../_shared/voice.md`\n\n## Outputs\n- `draft.md` -> `output/`\n\n## Check\nA small model checks the draft against `voice.md` and writes `output/check.md`.\n',
+    output: {
+      'check.md': 'fail: second paragraph is passive voice\n',
+      'draft.md': '# Draft\n\nFolder structure can replace orchestration code for sequential work.\n\n```python\ndef stage(n):\n    return f"{n:02d}_stage"\n```\n',
+    },
+  },
+  '03_review': { 'notes.md': '# Review notes\n\nThis stage has no CONTEXT.md yet, so ICMMon marks it with ◇.\n' },
+};
+// Scripted "agent" steps for sample mode, one every few seconds, then round again.
+const SAMPLE_STEPS = [
+  ['02_draft/output/draft.md', (t) => t + '\nWe rewrote the second paragraph in the active voice.\n'],
+  ['02_draft/output/check.md', () => 'pass\n'],
+  ['03_review/CONTEXT.md', () => '# 03_review - review the draft\n\nOne job: read the draft and list what to fix.\n\n## Inputs\n- Working (this run): `../02_draft/output/draft.md`\n\n## Outputs\n- `review.md` -> `output/`\n'],
+  ['03_review/output/review.md', () => '# Review\n\n- [x] Read the draft\n- [/] Check the claims against the research\n'],
+  ['03_review/output/review.md', (t) => t + '- [ ] Agree the title\n\nThe draft makes one claim the research marks as low confidence.\n'],
+  ['03_review/output/check.md', () => 'fail: one claim rests on a low-confidence source\n'],
+  ['03_review/output/review.md', (t) => t.replace('- [/] Check', '- [x] Check') + '\nFixed: the claim now cites Paper A.\n'],
+  ['03_review/output/check.md', () => 'pass\n'],
+];
+function memDir(name, obj, now) {
+  const kids = new Map();
+  const d = { kind: 'directory', name, kids, async *entries() { for (const e of kids) yield e; } };
+  let age = 0;
+  for (const [k, v] of Object.entries(obj)) {
+    age += 7;
+    kids.set(k, typeof v === 'string' ? memFile(k, v, now - age * 60000) : memDir(k, v, now - age * 60000));
+  }
+  return d;
+}
+function memFile(name, text, mtime) {
+  const f = { kind: 'file', name, text, mtime, async getFile() { return new File([f.text], name, { lastModified: f.mtime }); } };
+  return f;
+}
+function memWrite(root, rel, fn) {
+  const parts = rel.split('/'); let d = root;
+  for (const p of parts.slice(0, -1)) { if (!d.kids.has(p)) d.kids.set(p, memDir(p, {}, Date.now())); d = d.kids.get(p); }
+  const name = parts[parts.length - 1];
+  const f = d.kids.get(name) || memFile(name, '', 0);
+  f.text = fn(f.text); f.mtime = Date.now(); d.kids.set(name, f);
+}
+
+// ---------- state ----------
+const state = {
+  root: null, rootName: '', sample: null, sampleStep: 0, sampleTimer: 0,
+  res: null, info: null, rows: [], sel: '', expanded: new Set(), keep: null, filter: '',
+  sort: store.get('sort', 'name'), flat: false, edits: false, follow: false, raw: false,
+  pane: 'file', focus: 'tree', hidden: store.get('hidden', false),
+  theme: store.get('theme', 'default'), pollMs: store.get('pollMs', 2000), hotMs: store.get('hotMs', 60000),
+  session: null, quiet: false, scanMs: 0, scanning: false, timer: 0, lastScan: 0, paused: false,
+  status: '', statusAt: 0, viewKey: '', followKey: '', scrollToSel: false, needAllow: false, imgURL: '',
+};
+const ignore = new Set(DEFAULT_IGNORE);
+
+function setStatus(s) { state.status = s; state.statusAt = Date.now(); renderBar(); }
+function heatLevel(t, now) {
+  if (!t || t > now + state.hotMs) return 0;
+  const age = Math.max(0, now - t);
+  if (age >= state.hotMs) return 0;
+  return Math.max(1, HEAT_LEVELS - Math.floor(age * HEAT_LEVELS / state.hotMs));
+}
+const heatStyle = (l) => `style="color:color-mix(in srgb,var(--hot) ${Math.round(l / HEAT_LEVELS * 100)}%,var(--text))"`;
+
+// ---------- opening a folder ----------
+function idb() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open('icmmon', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('handles');
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+async function saveHandle(h) { try { const db = await idb(); db.transaction('handles', 'readwrite').objectStore('handles').put(h, 'last'); } catch { /* private window */ } }
+async function loadHandle() {
+  try { const db = await idb(); return await new Promise((ok) => { const r = db.transaction('handles').objectStore('handles').get('last'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch { return null; }
+}
+async function pick() {
+  try {
+    const h = await window.showDirectoryPicker({ id: 'icmmon', mode: 'read' });
+    await saveHandle(h); openRoot(h);
+  } catch (e) { if (e.name !== 'AbortError') $('w-note').textContent = 'The browser didn\'t open that folder: ' + e.message; }
+}
+async function allow(h) {
+  let p = await h.queryPermission({ mode: 'read' });
+  if (p !== 'granted') p = await h.requestPermission({ mode: 'read' });
+  return p === 'granted';
+}
+function openRoot(handle, sample) {
+  clearTimeout(state.timer); clearInterval(state.sampleTimer);
+  Object.assign(state, { root: handle, rootName: handle.name, sample: sample || null, res: null, rows: [], sel: '', expanded: new Set(), keep: null, filter: '',
+    flat: false, edits: false, pane: 'file', session: null, viewKey: '', followKey: '', needAllow: false, scanMs: 0, lastScan: 0 });
+  textCache.clear();
+  $('filter').value = ''; $('filterbox').classList.remove('on');
+  $('welcome').classList.remove('on');
+  document.title = 'ICMMon · ' + handle.name;
+  if (sample) {
+    state.sampleStep = 0;
+    state.sampleTimer = setInterval(() => {
+      const [rel, fn] = SAMPLE_STEPS[state.sampleStep++ % SAMPLE_STEPS.length];
+      memWrite(sample, rel, fn);
+    }, 5000);
+  }
+  tick(true);
+  $('tree').focus();
+}
+
+// ---------- the polling loop ----------
+async function tick(first) {
+  if (!state.root || state.scanning) return;
+  if (document.hidden) { state.paused = true; renderBar(); return; }
+  state.paused = false; state.scanning = true;
+  const root = state.root, t0 = performance.now();
+  let res;
+  try {
+    res = await scanTree(root, { ignore, showHidden: state.hidden });
+  } catch (e) {
+    state.scanning = false;
+    if (e && e.name === 'NotAllowedError') { state.needAllow = true; setStatus('The browser stopped access to the folder'); renderAllow(); return; }
+    setStatus('Can\'t read the folder: ' + (e && e.message)); schedule(); return;
+  }
+  state.scanning = false;
+  if (root !== state.root) return; // another folder was opened meanwhile
+  state.scanMs = performance.now() - t0; state.lastScan = Date.now();
+  if (first && state.res === null && res.root.children.length === 0 && res.errors) { state.needAllow = true; renderAllow(); }
+  await apply(res, first);
+  schedule();
+}
+function schedule() {
+  clearTimeout(state.timer);
+  if (!state.root) return;
+  state.timer = setTimeout(() => tick(false), Math.max(state.pollMs, 4 * state.scanMs));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.root && !state.scanning) { clearTimeout(state.timer); tick(false); } else renderBar(); });
+
+async function apply(res, first) {
+  sortTree(res.root, state.sort);
+  state.res = res;
+  state.info = detect(res);
+  if (first) {
+    // Open the stage folders one level down so the shape shows at once.
+    for (const c of res.root.children) if (c.isDir && (c.kind === 'stage' || c.name === 'customers')) state.expanded.add(c.rel);
+    const first = res.root.children.find((c) => c.kind === 'entry') || res.root.children.find((c) => !c.isDir) || res.root.children[0];
+    if (first) state.sel = first.rel;
+    state.session = new Session();
+    setStatus('Taking the start-up snapshot for diffs…');
+    rebuild(); render();
+    await state.session.snapshot(res);
+    setStatus('Watching. Press f to follow the newest write, ? for help.');
+  } else if (state.session) {
+    state.session.update(res, state.quiet);
+  }
+  state.quiet = false;
+  if (state.follow) followNewest(false);
+  if (state.keep) state.keep = filterKeep(res, state.filter);
+  rebuild(); render();
+  await updateStats();
+}
+function newest() {
+  let best = null;
+  for (const n of state.res.fileList) if (!best || n.mtime > best.mtime) best = n;
+  return best;
+}
+function followNewest(force) {
+  const n = newest();
+  if (!n) return;
+  const key = n.rel + '|' + n.mtime + '|' + n.size;
+  if (!force && key === state.followKey) return;
+  state.followKey = key;
+  if (state.flat || state.edits) { state.sel = n.rel; state.scrollToSel = true; return; }
+  reveal(n.rel);
+}
+function reveal(rel) {
+  for (let p = state.res && state.res.byRel.get(rel); p && p.parent; p = p.parent) if (p.parent.rel !== '.') state.expanded.add(p.parent.rel);
+  state.sel = rel; state.scrollToSel = true;
+}
+// Work out +added -removed for written files (a few at a time, after the screen is drawn).
+async function updateStats() {
+  const s = state.session;
+  if (!s || !s.ready) return;
+  let changed = false, budget = 40;
+  for (const t of s.touched.values()) {
+    const n = state.res.byRel.get(t.rel);
+    const key = t.deleted ? 'deleted' : n ? n.mtime + '|' + n.size : '';
+    if (t.statKey === key || budget-- <= 0) continue;
+    t.statKey = key; changed = true;
+    const base = s.baseText(t.rel);
+    if (base === null || (n && n.size > BASE_FILE_CAP)) { t.noDiff = true; continue; }
+    let cur = '';
+    if (!t.deleted && n) { const r = await readNode(n, BASE_FILE_CAP); if (!r || r.binary) { t.noDiff = true; continue; } cur = r.text; }
+    const ops = diffLines(lines(base), lines(cur));
+    if (!ops) { t.noDiff = true; continue; }
+    t.noDiff = false; t.added = ops.filter((o) => o.t === '+').length; t.removed = ops.filter((o) => o.t === '-').length;
+  }
+  if (changed && state.root) { renderTree(); renderBar(); if (state.pane === 'diff') { state.viewKey = ''; renderView(); } }
+}
+
+// ---------- drawing ----------
+function rebuild() {
+  const res = state.res;
+  if (!res) { state.rows = []; return; }
+  if (state.edits && state.session) {
+    state.rows = state.session.list().map((t) => ({ node: res.byRel.get(t.rel) || { rel: t.rel, name: t.rel, isDir: false, deletedStub: true, latest: t.last, mtime: t.last, check: 'none', kind: 'plain' }, depth: 0, touch: t, path: true }));
+  } else if (state.flat) {
+    const keep = state.keep;
+    state.rows = res.fileList.filter((n) => !keep || keep.has(n.rel)).sort((a, b) => b.mtime - a.mtime || naturalCmp(a.rel, b.rel)).map((n) => ({ node: n, depth: 0, path: true }));
+  } else {
+    state.rows = flatten(res.root, state.expanded, state.keep);
+  }
+  if (!state.rows.some((r) => r.node.rel === state.sel) && state.rows.length) {
+    // keep the cursor near where it was: on the nearest folder still shown
+    let p = res.byRel.get(state.sel);
+    while (p && !state.rows.some((r) => r.node.rel === p.rel)) p = p.parent;
+    state.sel = p && p.rel !== '.' ? p.rel : state.rows[0].node.rel;
+  }
+}
+function render() { renderBar(); renderTree(); renderView(); renderKeys(); }
+
+function renderBar() {
+  const res = state.res;
+  $('rootname').textContent = state.root ? state.rootName + (state.sample ? ' (sample)' : '') : 'no folder';
+  let icm = '';
+  if (res && state.info) {
+    icm = '<span class="sep">│</span> ' + esc(state.info.label);
+    if (res.stages) icm += ' · ' + res.stages + (res.stages === 1 ? ' stage' : ' stages');
+    if (res.passes || res.fails) icm += ` · checks ${res.passes}<span class="on">✓</span> ${res.fails}<span class="warnb">✗</span>`;
+  }
+  $('icmtag').innerHTML = icm;
+  let live = '';
+  if (state.root) {
+    if (state.needAllow) live = '<span class="sep">│</span> <span class="warnb">⏸ no access</span>';
+    else if (state.paused || document.hidden) live = '<span class="sep">│</span> <span class="warnb">⏸ paused while the tab is hidden</span>';
+    else live = `<span class="sep">│</span> <span class="on">●</span> polling ${state.pollMs / 1000}s`;
+    if (state.follow) live += ' <span class="on">FOLLOW</span>';
+  }
+  $('livetag').innerHTML = live;
+  const s = state.session;
+  $('sesstag').innerHTML = s ? `<span class="sep">│</span> session ${ago(s.start, Date.now())} · ${s.touched.size} edited` : '';
+  $('status').textContent = state.status && Date.now() - state.statusAt < 8000 ? state.status : '';
+  for (const [id, on] of [['b-follow', state.follow], ['b-diff', state.pane === 'diff'], ['b-edits', state.edits], ['b-stages', state.pane === 'stages']]) $(id).classList.toggle('active', !!on);
+  $('b-theme').textContent = state.theme;
+}
+function nameCls(n) {
+  if (n.isDir) return n.kind === 'meta' ? 'meta' : n.kind === 'stage' ? 'stage' : '';
+  return { entry: 'entry', contract: 'contract', pointer: 'pointer', index: 'm' }[n.kind] || '';
+}
+function rowHTML(r, i, now) {
+  const n = r.node, heat = heatLevel(n.latest, now);
+  const nm = (text) => heat ? `<span ${heatStyle(heat)}>${esc(text)}</span>` : `<span class="${nameCls(n)}">${esc(text)}</span>`;
+  let h = '';
+  if (n.isDir) {
+    const open = state.expanded.has(n.rel) || state.keep;
+    h += `<span class="m">${'    '.repeat(r.depth)}${open ? '▼' : '▶'} </span>` + nm(n.name + '/');
+    if (n.hasContract) h += ' <span class="contract" title="has a CONTEXT.md contract">◆</span>';
+    else if (n.kind === 'stage') h += ' <span class="warn" title="stage folder with no CONTEXT.md">◇</span>';
+  } else if (r.path) {
+    if (heat) h += '<span class="hot">[!] </span>';
+    h += nm(n.rel);
+  } else {
+    h += `<span class="m">${'    '.repeat(r.depth)}${r.isLast ? '└── ' : '├── '}</span>`;
+    if (heat) h += '<span class="hot">[!] </span>';
+    h += nm(n.name);
+  }
+  if (n.check && n.check !== 'none') h += ` <span class="${CHECK_CLS[n.check]}" title="check: ${esc(CHECK_WORD[n.check] + (n.checkReason ? ': ' + n.checkReason : ''))}">${CHECK_MARK[n.check]}</span>`;
+  const t = r.touch || (state.session && !r.path && !n.isDir && state.edits ? state.session.touched.get(n.rel) : null);
+  if (t) {
+    if (t.deleted && t.created) h += ' <span class="m">(created, deleted)</span>';
+    else if (t.deleted) h += ' <span class="fail">(deleted)</span>';
+    else if (t.created) h += ' <span class="live">(new)</span>';
+    if (t.noDiff) h += ' <span class="m">~</span>';
+    else if (t.added + t.removed > 0) h += ` <span class="live">+${t.added}</span> <span class="fail">−${t.removed}</span>`;
+    if (t.writes > 1) h += ` <span class="m">×${t.writes}</span>`;
+  }
+  if (!n.deletedStub) {
+    const lab = state.sort === 'size' ? humanSize(n.total) : ago(n.latest, now);
+    h += heat ? ` <span ${heatStyle(heat)}>[${lab}]</span>` : ` <span class="m">[${lab}]</span>`;
+  }
+  return `<div class="row${n.rel === state.sel ? ' sel' : ''}" data-i="${i}" role="treeitem">${h}</div>`;
+}
+function renderTree() {
+  const el = $('tree'), now = Date.now();
+  const sortName = SORTS.find((s) => s[0] === state.sort)[1];
+  $('treetitle').textContent = state.edits ? 'Written this session' : state.flat ? 'Newest first' : (state.rootName || 'Files') + '/';
+  $('sorttag').textContent = state.edits ? '' : state.flat ? '' : 'sort: ' + sortName;
+  const res = state.res;
+  $('counttag').textContent = res ? `${res.files} files · ${res.dirs} folders${res.truncated ? ' · stopped at ' + MAX_ENTRIES : ''}${state.keep ? ' · filter "' + state.filter + '"' : ''}` : '';
+  if (!res) { el.innerHTML = '<div class="empty">Reading the folder…</div>'; return; }
+  if (!state.rows.length) {
+    el.innerHTML = `<div class="empty">${state.edits ? (state.session && state.session.ready ? 'No files written yet this session. Press e to go back.' : 'Taking the start-up snapshot…') : state.keep ? 'Nothing matches the filter.' : 'This folder is empty.'}</div>`;
+    return;
+  }
+  const top = el.scrollTop;
+  el.innerHTML = state.rows.map((r, i) => rowHTML(r, i, now)).join('');
+  el.scrollTop = top;
+  if (state.scrollToSel) {
+    state.scrollToSel = false;
+    const s = el.querySelector('.row.sel');
+    if (s) s.scrollIntoView({ block: 'nearest' });
+  }
+}
+function renderKeys() {
+  const k = [['↑↓', 'move'], ['←→', 'fold'], ['Tab', 'pane'], ['f', 'follow'], ['d', 'diff'], ['e', 'edits'], ['o', 'stages'], ['t', 'newest'], ['s', 'sort'], ['r', 'raw'], ['/', 'filter'], ['T', 'theme'], ['?', 'help']];
+  $('keys').innerHTML = k.map(([a, b]) => `<b>${a}</b> ${b}`).join('  ');
+}
+
+function selNode() { return state.res ? state.res.byRel.get(state.sel) : null; }
+async function renderView() {
+  const view = $('view'), n = selNode();
+  const s = state.session;
+  if (!state.res) { view.innerHTML = ''; $('viewtitle').textContent = '—'; $('viewtag').textContent = ''; return; }
+  if (state.pane === 'stages') {
+    const key = 'stages|' + state.lastScan + '|' + (s ? s.touched.size : 0);
+    if (key === state.viewKey) return;
+    state.viewKey = key;
+    $('viewtitle').textContent = 'ICM stages'; $('viewtag').textContent = 'press o to go back';
+    view.innerHTML = stageSummary(); return;
+  }
+  if (!n) { $('viewtitle').textContent = state.sel || '—'; $('viewtag').textContent = state.sel ? 'deleted' : ''; view.innerHTML = state.sel && state.pane === 'diff' ? await diffHTML(state.sel, null) : '<div class="notice">This file is gone.</div>'; state.viewKey = ''; return; }
+  const key = [state.pane, n.rel, n.mtime, n.size, state.raw, n.isDir ? n.latest + '|' + n.check : '', state.pane === 'diff' && s ? s.ready + '|' + (s.touched.get(n.rel) || {}).statKey : ''].join('|');
+  if (key === state.viewKey) return;
+  const sameFile = state.viewKey.split('|')[1] === n.rel && state.viewKey.split('|')[0] === state.pane;
+  const atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 4;
+  const top = view.scrollTop;
+  state.viewKey = key;
+  $('viewtitle').textContent = n.rel;
+  let html;
+  if (state.pane === 'diff') {
+    $('viewtag').textContent = 'diff since the session started · d to go back';
+    html = n.isDir ? '<div class="notice">Pick a file to see its diff.</div>' : await diffHTML(n.rel, n);
+  } else if (n.isDir) {
+    $('viewtag').textContent = 'folder';
+    html = await folderHTML(n);
+  } else {
+    html = await fileHTML(n);
+  }
+  if (key !== state.viewKey) return; // something newer was drawn meanwhile
+  view.innerHTML = html;
+  if (sameFile) view.scrollTop = atBottom && top > 0 ? view.scrollHeight : top; else view.scrollTop = 0;
+}
+async function fileHTML(n) {
+  const e = ext(n.name);
+  const meta = `${humanSize(n.size)} · written ${ago(n.mtime, Date.now())} ago`.replace('now ago', 'just now');
+  if (IMAGE_EXT.has(e) && n.size < 20 << 20) {
+    $('viewtag').textContent = meta;
+    try {
+      const f = await n.handle.getFile();
+      if (state.imgURL) URL.revokeObjectURL(state.imgURL);
+      state.imgURL = URL.createObjectURL(f);
+      return `<div class="imgview"><img alt="${esc(n.name)}" src="${state.imgURL}"></div>`;
+    } catch { return '<div class="notice">Couldn\'t read this picture.</div>'; }
+  }
+  const r = await readNode(n, VIEW_CAP);
+  if (!r) { $('viewtag').textContent = meta; return '<div class="notice">Couldn\'t read this file. It may be open in another program, or online-only in OneDrive.</div>'; }
+  if (r.binary) { $('viewtag').textContent = meta; return `<div class="notice">Binary file, ${humanSize(n.size)}. Nothing to show.</div>`; }
+  const isMd = MD_EXT.has(e);
+  $('viewtag').textContent = meta + (isMd ? (state.raw ? ' · raw (r renders)' : ' · rendered (r shows source)') : '') + (r.truncated ? ' · first 2 MiB' : '');
+  if (isMd && !state.raw) return '<div class="md">' + renderMarkdown(r.text) + '</div>';
+  const L = r.text.replace(/\r\n/g, '\n').split('\n');
+  if (L.length > 1 && L[L.length - 1] === '') L.pop();
+  return `<div class="code"><div class="ln">${L.map((_, i) => i + 1).join('\n')}</div><pre class="src">${esc(L.join('\n'))}</pre></div>`;
+}
+async function folderHTML(n) {
+  const rows = [];
+  const role = { stage: 'stage ' + String(n.stageNum).padStart(2, '0'), meta: 'workspace folder (about the work, not part of it)', output: 'stage output', references: 'stable reference material', plain: 'folder' }[n.kind];
+  rows.push(['ICM role', role]);
+  if (n.kind === 'stage' || n.hasContract) rows.push(['Contract', n.hasContract ? '<span class="contract">◆ CONTEXT.md</span>' : '<span class="warn">◇ missing</span>']);
+  if (n.check !== 'none') rows.push(['Check', `<span class="${CHECK_CLS[n.check]}">${CHECK_MARK[n.check]} ${CHECK_WORD[n.check]}</span>${n.checkReason ? ' <span class="m">' + esc(n.checkReason) + '</span>' : ''}`]);
+  rows.push(['Holds', `${n.children.filter((c) => !c.isDir).length} files, ${n.children.filter((c) => c.isDir).length} folders · ${humanSize(n.total)}`]);
+  rows.push(['Last write', n.latest ? ago(n.latest, Date.now()) + (n.latest > Date.now() - 2000 ? '' : ' ago') : '—']);
+  let html = '<table class="info">' + rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</table>';
+  const ctx = n.children.find((c) => c.kind === 'contract');
+  if (ctx) {
+    const r = await readNode(ctx);
+    if (r && !r.binary) html += '<hr style="border:0;border-top:1px solid var(--border);margin:1em 0"><div class="m">CONTEXT.md</div><div class="md">' + renderMarkdown(r.text) + '</div>';
+  }
+  return html;
+}
+async function diffHTML(rel, n) {
+  const s = state.session;
+  if (!s || !s.ready) return '<div class="notice">Taking the start-up snapshot. Diffs start once it\'s done.</div>';
+  const base = s.baseText(rel);
+  const since = `since the session started ${ago(s.start, Date.now())} ago`;
+  if (base === null) return `<div class="notice">This file was binary or too big to keep (over 2 MiB, or past the 64 MiB snapshot limit) when the session started, so there's no diff.</div>`;
+  let cur = '';
+  if (n) {
+    const r = await readNode(n, BASE_FILE_CAP);
+    if (!r) return '<div class="notice">Couldn\'t read this file.</div>';
+    if (r.binary || n.size > BASE_FILE_CAP) return '<div class="notice">This file is binary or over 2 MiB now, so there\'s no diff.</div>';
+    cur = r.text;
+  }
+  if (base === cur) return `<div class="notice">No changes ${since}.</div>`;
+  const ops = diffLines(lines(base), lines(cur));
+  if (!ops) return '<div class="notice">Too many changes to work out a diff here.</div>';
+  const t = s.touched.get(rel);
+  const created = t && t.created && !s.base.has(rel);
+  let h = `<div class="notice">${created ? 'New file' : n ? 'Changed' : 'Deleted'} ${since}: <span class="live">+${ops.filter((o) => o.t === '+').length}</span> <span class="fail">−${ops.filter((o) => o.t === '-').length}</span></div><div class="diff">`;
+  for (const hk of hunks(ops)) {
+    h += `<div class="line hunk">${hk.head}</div>`;
+    for (const o of hk.ops) h += `<div class="line ${o.t === '+' ? 'add' : o.t === '-' ? 'del' : 'ctx'}">${o.t}${esc(o.s)}</div>`;
+  }
+  return h + '</div>';
+}
+function stageSummary() {
+  const res = state.res, s = state.session, now = Date.now();
+  const st = [];
+  (function walk(n) { for (const c of n.children) if (c.isDir) { if (c.kind === 'stage') st.push(c); walk(c); } })(res.root);
+  if (!st.length) return '<div class="notice">No numbered stage folders (NN_name) here, so there is no stage summary. Press o to go back to the file.</div>';
+  // Group by the folder that holds the stages: one group in a workspace, one per project in a team bench.
+  const groups = new Map();
+  for (const n of st) {
+    let g = n.parent;
+    if (g.name === 'stages' && g.parent) g = g.parent;
+    if (!groups.has(g.rel)) groups.set(g.rel, []);
+    groups.get(g.rel).push(n);
+  }
+  let h = '';
+  const touched = s ? [...s.touched.keys()] : [];
+  for (const [g, list] of [...groups.entries()].sort((a, b) => naturalCmp(a[0], b[0]))) {
+    list.sort((a, b) => naturalCmp(a.rel, b.rel));
+    if (groups.size > 1 || g !== '.') h += `<div class="group">${esc(g === '.' ? state.rootName : g)}</div>`;
+    h += '<table class="sum"><tr><th>Stage</th><th>Contract</th><th>Check</th><th>Last write</th><th>Edited</th></tr>';
+    for (const n of list) {
+      const heat = heatLevel(n.latest, now);
+      const ed = touched.filter((r) => r.startsWith(n.rel + '/')).length;
+      h += `<tr><td>${heat ? `<span ${heatStyle(heat)}>${esc(n.name)}</span>` : esc(n.name)}</td>`
+        + `<td>${n.hasContract ? '<span class="contract">◆ yes</span>' : '<span class="warn">◇ missing</span>'}</td>`
+        + `<td>${n.check === 'none' ? '<span class="m">—</span>' : `<span class="${CHECK_CLS[n.check]}" title="${esc(n.checkReason)}">${CHECK_MARK[n.check]} ${CHECK_WORD[n.check]}</span>`}</td>`
+        + `<td class="m">${ago(n.latest, now)}</td><td>${ed ? `<span class="hot">${ed} ${ed === 1 ? 'file' : 'files'}</span>` : '<span class="m">—</span>'}</td></tr>`;
+    }
+    h += '</table>';
+    const next = list.find((n) => n.check !== 'pass');
+    if (next) {
+      const why = next.check === 'fail' ? 'its check says fail' + (next.checkReason ? ': ' + next.checkReason : '')
+        : next.check === 'open' ? 'its check is open' + (next.checkReason ? ': ' + next.checkReason : '')
+        : next.check === 'unknown' ? 'its check.md doesn\'t start with pass or fail' : 'no check.md yet';
+      h += `<div><span class="accent">Next stage: ${esc(next.name)}</span> <span class="m">(${esc(why)})</span></div>`;
+    } else h += '<div class="live">Every stage\'s check passes.</div>';
+  }
+  if (res.root.hasContract) h += '<p class="m">Workspace CONTEXT.md: present</p>';
+  return h + '<p class="m">Press o to go back to the file.</p>';
+}
+
+// ---------- help and settings ----------
+function renderHelp() {
+  const keys = [
+    ['↑ ↓  (k j)', 'Move'], ['← →  (h l)', 'Collapse or expand a folder; ← on a file goes to its folder'],
+    ['Enter', 'Open or close a folder; on a file, move to the view to scroll it'], ['Tab', 'Switch between the tree and the view'],
+    ['PgUp PgDn, g G', 'Page, top, bottom'], ['s', 'Next order: Name, Most recent, Size, Type'],
+    ['t', 'Switch between the tree and a flat list of every file, newest first'], ['r', 'Rendered Markdown or raw source'],
+    ['/', 'Filter by name; Enter keeps the filter, Esc clears it'], ['f', 'Follow: always show the most recently written file'],
+    ['d', 'Diff: what changed in this file since the session started'], ['e', 'Edit list: every file written this session, newest first'],
+    ['[ ]', 'Step to the older or newer file in the edit list (pauses follow)'], ['c', 'Start a new session: the diff and edit list count from now'],
+    ['o', 'ICM stage summary and the next stage to work on'], ['.', 'Show or hide dot files'], ['R', 'Read the folder again now'],
+    ['T', 'Next colour theme (remembered in this browser)'], ['? or F1', 'This help'],
+  ];
+  const marks = [['◆', 'contract', 'folder has a CONTEXT.md contract'], ['◇', 'warn', 'stage folder with no CONTEXT.md'], ['✓ ✗', 'live', 'check.md says pass / fail'], ['◌', 'warn', 'check.md is open (for example, waiting on a sign-off)'], ['[!]', 'hot', 'written in the last ' + (state.hotMs / 1000) + 's; the colour fades as it ages']];
+  const opt = (list, cur) => list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('');
+  $('helpcard').innerHTML = `<h1>ICMMon in the browser <span class="m" style="font-size:.7em">${VERSION}</span></h1>
+<h2>Keys</h2><table>${keys.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>
+<h2>Markers</h2><table>${marks.map(([a, c, b]) => `<tr><td class="${c}">${a}</td><td>${esc(b)}</td></tr>`).join('')}</table>
+<h2>Settings (kept in this browser)</h2><table>
+<tr><td>Theme</td><td><select id="o-theme">${opt(THEMES.map(([n, a]) => [n, n + ' — ' + a]), state.theme)}</select></td></tr>
+<tr><td>Read the folder every</td><td><select id="o-poll">${opt([[1000, '1 second'], [2000, '2 seconds'], [5000, '5 seconds'], [10000, '10 seconds'], [30000, '30 seconds']], state.pollMs)}</select> <span class="m">(longer on big folders: it waits at least 4× the last read, ${Math.round(state.scanMs)} ms)</span></td></tr>
+<tr><td>New writes glow for</td><td><select id="o-hot">${opt([[30000, '30 seconds'], [60000, '1 minute'], [300000, '5 minutes'], [900000, '15 minutes']], state.hotMs)}</select></td></tr>
+</table>
+<h2>Good to know</h2>
+<p>Read-only, and offline: the page has a Content Security Policy that blocks every network request. It reads only the folder you pick.</p>
+<p>Edge or Chrome on a computer. Open the file from disk (double-click it); the browser asks once for access to the folder and remembers it.</p>
+<p>The browser doesn't report changes, so the page reads the folder again every few seconds, and stops while the tab is hidden. In OneDrive or SharePoint folders, set them to <i>Always keep on this device</i>, or every read downloads online-only files.</p>
+<p class="m">Esc closes this.</p>`;
+  $('o-theme').onchange = (e) => setTheme(e.target.value);
+  $('o-poll').onchange = (e) => { state.pollMs = Number(e.target.value); store.set('pollMs', state.pollMs); renderBar(); schedule(); };
+  $('o-hot').onchange = (e) => { state.hotMs = Number(e.target.value); store.set('hotMs', state.hotMs); renderTree(); };
+}
+function toggleHelp(on) { const el = $('help'); on = on === undefined ? !el.classList.contains('on') : on; if (on) renderHelp(); el.classList.toggle('on', on); }
+function setTheme(name) {
+  state.theme = name; store.set('theme', name);
+  document.body.dataset.theme = name;
+  renderBar();
+}
+function renderAllow() {
+  const v = $('view');
+  v.innerHTML = '<div class="notice">The browser needs your OK to read this folder again.</div><button class="btn" id="v-allow" style="padding:.3em 1em;background:var(--selbg);color:var(--selfg);border:0;border-radius:4px;cursor:pointer">Allow access</button>';
+  $('v-allow').onclick = async () => { if (await allow(state.root)) { state.needAllow = false; state.viewKey = ''; tick(!state.res); } };
+  renderBar();
+}
+
+// ---------- actions ----------
+function moveSel(d) {
+  if (!state.rows.length) return;
+  let i = state.rows.findIndex((r) => r.node.rel === state.sel);
+  i = Math.max(0, Math.min(state.rows.length - 1, (i < 0 ? 0 : i) + d));
+  state.sel = state.rows[i].node.rel; state.scrollToSel = true;
+  renderTree(); renderView();
+}
+function toggleDir(n, open) {
+  if (!n || !n.isDir) return;
+  const want = open === undefined ? !state.expanded.has(n.rel) : open;
+  if (want) state.expanded.add(n.rel); else state.expanded.delete(n.rel);
+  rebuild(); renderTree();
+}
+function setFocus(f) {
+  state.focus = f;
+  $('left').classList.toggle('focus', f === 'tree'); $('right').classList.toggle('focus', f === 'view');
+  $(f === 'tree' ? 'tree' : 'view').focus();
+}
+function redraw() { rebuild(); state.viewKey = ''; render(); }
+const actions = {
+  follow() {
+    state.follow = !state.follow;
+    if (state.follow && state.res) { followNewest(true); setStatus('Following the newest written file'); } else setStatus('Follow off');
+    redraw();
+  },
+  diff() { state.pane = state.pane === 'diff' ? 'file' : 'diff'; redraw(); },
+  stages() { state.pane = state.pane === 'stages' ? 'file' : 'stages'; redraw(); },
+  edits() {
+    state.edits = !state.edits; state.flat = false;
+    if (state.edits && state.session && state.session.ready && !state.session.touched.size) setStatus('No files written yet this session');
+    redraw();
+  },
+  flat() { state.flat = !state.flat; state.edits = false; redraw(); },
+  raw() { state.raw = !state.raw; state.viewKey = ''; renderView(); },
+  sort() {
+    const i = SORTS.findIndex((s) => s[0] === state.sort);
+    state.sort = SORTS[(i + 1) % SORTS.length][0]; store.set('sort', state.sort);
+    if (state.res) sortTree(state.res.root, state.sort);
+    setStatus('Order: ' + SORTS.find((s) => s[0] === state.sort)[1]);
+    redraw();
+  },
+  theme() {
+    const i = THEMES.findIndex((t) => t[0] === state.theme);
+    const next = THEMES[(i + 1) % THEMES.length];
+    setTheme(next[0]); setStatus('Theme: ' + next[0] + ', ' + next[1]);
+  },
+  session() {
+    if (!state.res) return;
+    state.session = new Session();
+    setStatus('Starting a new session: diffs and the edit list count from now');
+    state.session.snapshot(state.res).then(() => redraw());
+    redraw();
+  },
+  step(older) {
+    const s = state.session; if (!s) return;
+    const list = s.list(); if (!list.length) { setStatus('No files written yet this session'); return; }
+    let i = list.findIndex((t) => t.rel === state.sel);
+    i = i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + (older ? 1 : -1)));
+    if (state.follow) { state.follow = false; setStatus('Follow paused'); }
+    if (state.flat || state.edits) { state.sel = list[i].rel; state.scrollToSel = true; } else reveal(list[i].rel);
+    redraw();
+  },
+  hidden() { state.hidden = !state.hidden; store.set('hidden', state.hidden); state.quiet = true; setStatus(state.hidden ? 'Showing dot files' : 'Hiding dot files'); clearTimeout(state.timer); tick(false); },
+  rescan() { setStatus('Read again'); clearTimeout(state.timer); tick(false); },
+  filter() { $('filterbox').classList.add('on'); $('filter').focus(); },
+  folder() {
+    if (window.showDirectoryPicker && isSecureContext) pick();
+    else { $('welcome').classList.add('on'); }
+  },
+};
+
+// ---------- keyboard ----------
+document.addEventListener('keydown', (e) => {
+  if (e.target === $('filter')) {
+    if (e.key === 'Escape') { state.keep = null; state.filter = ''; $('filter').value = ''; $('filterbox').classList.remove('on'); redraw(); setFocus('tree'); e.preventDefault(); }
+    else if (e.key === 'Enter') { setFocus('tree'); e.preventDefault(); }
+    return;
+  }
+  if (e.target && /^(SELECT|INPUT)$/.test(e.target.tagName)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if ($('help').classList.contains('on')) { if (k === 'Escape' || k === '?' || k === 'F1' || k === 'q') { toggleHelp(false); e.preventDefault(); } return; }
+  if (k === '?' || k === 'F1') { toggleHelp(true); e.preventDefault(); return; }
+  if (k === 'T') { actions.theme(); e.preventDefault(); return; }
+  if (!state.res) return;
+  const n = selNode();
+  const view = $('view');
+  const handled = () => e.preventDefault();
+  switch (k) {
+    case 'f': actions.follow(); return handled();
+    case 'd': actions.diff(); return handled();
+    case 'e': actions.edits(); return handled();
+    case 'o': actions.stages(); return handled();
+    case 't': actions.flat(); return handled();
+    case 'r': actions.raw(); return handled();
+    case 's': actions.sort(); return handled();
+    case 'c': actions.session(); return handled();
+    case '[': actions.step(true); return handled();
+    case ']': actions.step(false); return handled();
+    case '/': actions.filter(); return handled();
+    case '.': actions.hidden(); return handled();
+    case 'R': actions.rescan(); return handled();
+    case 'Tab': setFocus(state.focus === 'tree' ? 'view' : 'tree'); return handled();
+    case 'Escape':
+      if (state.pane !== 'file') { state.pane = 'file'; redraw(); } else if (state.keep) { state.keep = null; state.filter = ''; $('filter').value = ''; $('filterbox').classList.remove('on'); redraw(); }
+      return handled();
+  }
+  if (state.focus === 'view') {
+    const page = view.clientHeight - 40;
+    const sc = { ArrowUp: -40, k: -40, ArrowDown: 40, j: 40, PageUp: -page, PageDown: page }[k];
+    if (sc) { view.scrollBy(0, sc); return handled(); }
+    if (k === 'Home' || k === 'g') { view.scrollTop = 0; return handled(); }
+    if (k === 'End' || k === 'G') { view.scrollTop = view.scrollHeight; return handled(); }
+    if (k === 'ArrowLeft' || k === 'h' || k === 'Enter') { setFocus('tree'); return handled(); }
+    return;
+  }
+  const page = Math.max(1, Math.floor($('tree').clientHeight / 20) - 1);
+  switch (k) {
+    case 'ArrowUp': case 'k': moveSel(-1); return handled();
+    case 'ArrowDown': case 'j': moveSel(1); return handled();
+    case 'PageUp': moveSel(-page); return handled();
+    case 'PageDown': moveSel(page); return handled();
+    case 'Home': case 'g': moveSel(-1e9); return handled();
+    case 'End': case 'G': moveSel(1e9); return handled();
+    case 'ArrowLeft': case 'h':
+      if (n && n.isDir && state.expanded.has(n.rel) && !state.flat && !state.edits) toggleDir(n, false);
+      else if (n && n.parent && n.parent.rel !== '.' && !state.flat && !state.edits) { state.sel = n.parent.rel; state.scrollToSel = true; renderTree(); renderView(); }
+      return handled();
+    case 'ArrowRight': case 'l':
+      if (n && n.isDir) toggleDir(n, true); else setFocus('view');
+      return handled();
+    case 'Enter': case ' ':
+      if (n && n.isDir && !state.flat && !state.edits) toggleDir(n); else setFocus('view');
+      return handled();
+  }
+});
+$('filter').addEventListener('input', (e) => {
+  state.filter = e.target.value.trim();
+  state.keep = state.filter && state.res ? filterKeep(state.res, state.filter) : null;
+  rebuild(); renderTree(); renderView();
+});
+
+// ---------- mouse ----------
+$('tree').addEventListener('click', (e) => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const r = state.rows[Number(row.dataset.i)]; if (!r) return;
+  setFocus('tree');
+  const n = r.node;
+  if (n.isDir && !r.path) { state.sel = n.rel; toggleDir(n); renderView(); return; }
+  state.sel = n.rel; renderTree(); renderView();
+});
+$('tree').addEventListener('dblclick', (e) => { const row = e.target.closest('.row'); if (row) setFocus('view'); });
+$('view').addEventListener('click', (e) => {
+  setFocus('view');
+  const l = e.target.closest('.link.file'); if (!l || !state.res) return;
+  // A relative link in Markdown: open that file if it's in this folder.
+  const href = l.dataset.href.split('#')[0];
+  const cur = selNode();
+  const baseDir = cur ? (cur.isDir ? cur.rel : cur.parent.rel) : '.';
+  const parts = (href.startsWith('/') ? [] : baseDir === '.' ? [] : baseDir.split('/'));
+  for (const p of href.replace(/^\//, '').split('/')) { if (p === '..') parts.pop(); else if (p && p !== '.') parts.push(decodeURIComponent(p)); }
+  const rel = parts.join('/').replace(/\/$/, '');
+  if (state.res.byRel.has(rel)) { state.flat = state.edits = false; reveal(rel); state.pane = 'file'; redraw(); } else setStatus('Not in this folder: ' + href);
+});
+$('sorttag').onclick = () => actions.sort();
+$('b-follow').onclick = () => actions.follow();
+$('b-diff').onclick = () => actions.diff();
+$('b-edits').onclick = () => actions.edits();
+$('b-stages').onclick = () => actions.stages();
+$('b-theme').onclick = () => actions.theme();
+$('b-help').onclick = () => toggleHelp();
+$('b-folder').onclick = () => actions.folder();
+$('help').addEventListener('click', (e) => { if (e.target === $('help')) toggleHelp(false); });
+
+// Drop a folder on the page.
+document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop'); });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', async (e) => {
+  e.preventDefault(); document.body.classList.remove('drop');
+  const item = [...(e.dataTransfer.items || [])].find((i) => i.kind === 'file');
+  if (!item || !item.getAsFileSystemHandle) { setStatus('This browser can\'t open a dropped folder; use the folder button'); return; }
+  const h = await item.getAsFileSystemHandle();
+  if (!h || h.kind !== 'directory') { setStatus('Drop a folder, not a file'); return; }
+  await saveHandle(h); openRoot(h);
+});
+
+// Redraw the ages and the fading highlight between reads.
+setInterval(() => { if (state.res && !document.hidden) { renderBar(); renderTree(); } }, 5000);
+
+// ---------- start ----------
+setTheme(THEMES.some((t) => t[0] === state.theme) ? state.theme : 'default');
+renderKeys(); renderBar();
+(async () => {
+  const canPick = typeof window.showDirectoryPicker === 'function' && isSecureContext;
+  $('w-pick').onclick = pick;
+  $('w-sample').onclick = () => { const s = memDir('sample-workspace', SAMPLE, Date.now()); openRoot(s, s); };
+  if (!canPick) {
+    $('w-pick').hidden = true;
+    $('w-note').textContent = !isSecureContext
+      ? 'Open this file from disk (double-click it), or from an https address, so the browser lets it read folders.'
+      : 'This browser can\'t open folders. Use Microsoft Edge or Google Chrome on a computer.';
+    return;
+  }
+  const last = await loadHandle();
+  if (last) {
+    const b = $('w-again');
+    b.hidden = false; b.textContent = 'Open ' + last.name + ' again';
+    b.onclick = async () => { try { if (await allow(last)) openRoot(last); else $('w-note').textContent = 'The browser didn\'t allow access. Choose the folder again.'; } catch (e) { $('w-note').textContent = 'That folder can\'t be opened any more (' + e.message + '). Choose it again.'; } };
+  }
+})();
+
+// For the browser test (web/test/e2e.mjs): open a folder handle without the picker.
+window.__icmmon = { open: (h) => openRoot(h), state };
+})();
+</script>
+</body>
+</html>

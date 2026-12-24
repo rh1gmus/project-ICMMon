@@ -29,6 +29,7 @@ When an agent works through a folder-based pipeline, the real story is in the fi
 - **Rendered Markdown**: headings, tables, task lists and highlighted code, or raw source with `r`.
 - **Eight colour themes**: from a quiet default to neon, Matrix green and a high-contrast cream. Press `T` to cycle.
 - **One binary, no runtime**: Linux, macOS and Windows, including WSL.
+- **Or no install at all**: [`web/icmmon.html`](#in-the-browser) is the same monitor as one HTML file for Edge or Chrome.
 
 It works on any folder. In one that isn't an ICM workspace, it is a fast live tree and file viewer.
 
@@ -180,6 +181,29 @@ Press `T` while it runs to step through them; the key bar shows which one is on.
 
 Every theme is tested for readable contrast; `cream` is held to at least 12:1 for body text.
 
+## In the browser
+
+[`web/icmmon.html`](web/icmmon.html) is ICMMon as a single HTML file: no install, no server, no build step. Download it, double-click it, and pick a folder in Edge or Chrome.
+
+<p align="center"><img src="docs/web.png" alt="ICMMon in the browser following the sample workspace" width="860"></p>
+
+It has the same tree, ICM markers, follow mode, fading highlight, rendered Markdown, diffs, edit list, stage summary, themes and keys as the terminal version. It also does a few things a page does well:
+
+- **Remembers the folder.** Next time, **Open *name* again** brings it back after one permission click.
+- **Drop a folder** on the page to open it.
+- **Click a relative link** in a Markdown file to open that file in the tree.
+- **Keeps your theme**, read interval and highlight time in the browser (`?` opens help and settings).
+- **Explore with sample data** opens a built-in copy of the sample workspace with a scripted "agent" that writes a file every five seconds, so you can see follow, diffs and the edit list without an agent of your own.
+
+How it works and where it stops:
+
+- **Edge or Chrome on a computer.** It uses the File System Access API, which Firefox, Safari and phone browsers don't have; the page says so.
+- **Read-only and offline.** It asks the browser for read access only, never writes, and its Content Security Policy (`default-src 'none'`) blocks every network request.
+- **Polling, not file events.** Browsers don't report file changes, so the page reads the folder again every 2 seconds (1 to 30 in settings). It waits at least four times as long as the last read took, and stops while its tab is hidden. In a test, 3,000 files took about a quarter of a second to read in Chromium.
+- **Synced folders.** In OneDrive or SharePoint folders, set the folder to *Always keep on this device*, or each read downloads online-only files. Browser and Office temp files (`*.crswap`, `~$*`) are skipped.
+- **Folders the browser won't share.** Chrome and Edge refuse a drive root, your user folder and system folders. Pick the workspace folder itself.
+- **Team benches.** A folder that holds `customers/<customer>/<project>/stages/NN_name` (or sits one level above one) is recognised: the stage summary shows one group per project, and a `check.md` that starts with `open:` (for example `open: waiting on reviewer`) shows as `◌ open`.
+
 ## Live updates, WSL and network folders
 
 ICMMon uses the operating system's file change events, so a write shows up within a fraction of a second and the title bar says `● LIVE`. Two cases need `--poll`:
@@ -224,7 +248,9 @@ internal/ui/         the Bubble Tea interface; colours live in theme.go and them
 examples/            a small sample ICM workspace
 tools/themeshots/    draws the theme pictures in docs/themes
 tools/demoreel/      draws the demo animation in docs/demo.gif
-docs/                the demo, a screenshot, the theme pictures and the original design mockup
+docs/                the demo, screenshots, the theme pictures and the original design mockup
+web/icmmon.html      the browser version, one self-contained file
+web/test/e2e.mjs     drives the browser version in Chrome or Edge with Playwright
 ```
 
 ## Contributing
@@ -239,7 +265,15 @@ gofmt -l .             # should print nothing
 go build -buildvcs=false -o icmmon ./cmd/icmmon
 ```
 
-CI runs formatting, vet and the tests on Linux, macOS and Windows for every push and pull request, then builds a binary for each.
+The browser version has its own test, which drives the page in Chrome (or Edge) against the sample workspace:
+
+```bash
+npm i --no-save --prefix web playwright-core
+CHROME=/path/to/chrome node web/test/e2e.mjs [screenshot-folder]
+BROWSER_CHANNEL=msedge node web/test/e2e.mjs        # with an installed Edge
+```
+
+CI runs formatting, vet and the tests on Linux, macOS and Windows for every push and pull request, then builds a binary for each, and runs the browser test in Chrome on Linux.
 
 - **Add a theme:** add an entry to [internal/ui/themes.go](internal/ui/themes.go). The tests check that its colours parse and keep enough contrast. Redraw the pictures with `tools/themeshots/make.sh` (needs Python 3 with Pillow and the DejaVu Sans Mono fonts).
 - **Redraw the demo:** `tools/demoreel/make.sh [theme]` plays a scripted session on the sample workspace and writes `docs/demo.gif` (also needs ffmpeg).
